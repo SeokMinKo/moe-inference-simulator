@@ -33,7 +33,7 @@ function stochasticRound(x, r) {
 
 class LRU {
   constructor(cap) {
-    this.cap = Math.max(0, cap | 0);
+    this.cap = Number.isFinite(cap) ? Math.max(0, Math.floor(cap)) : 0;
     this.m = new Map();
     this.ev = 0;
   }

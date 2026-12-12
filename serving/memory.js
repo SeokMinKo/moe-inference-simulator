@@ -148,6 +148,9 @@ function touchMemoryAtTokenStart(c, state, storage, now) {
   let storageQueueMs = 0;
   let readyAt = now;
   const f = c.mem.kvTouchFraction;
+  // Logical host reads are measured before moving, growing or evicting KV.
+  const kvReadGB = f * (state.kvUncompressedGB + state.kvCompressedOriginalGB +
+    state.kvSwapRawOriginalGB + state.kvSwapCompressedOriginalGB);
   const residentCompressedOriginal = state.kvCompressedOriginalGB;
   let swappedInCompressedOriginal = 0;
 
@@ -187,7 +190,7 @@ function touchMemoryAtTokenStart(c, state, storage, now) {
 
   state.totalSwapInGB += swapInGB;
   state.totalCompressionTrafficGB += compressionTrafficGB;
-  return { readyAt, swapInGB, compressionTrafficGB, compressionCpuMs, storageServiceMs, storageQueueMs };
+  return { readyAt, kvReadGB, swapInGB, compressionTrafficGB, compressionCpuMs, storageServiceMs, storageQueueMs };
 }
 
 function applyPressureColibri(c, state, V, D, P, unitGB, token) {

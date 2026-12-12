@@ -1,4 +1,4 @@
-function cpl(gb, c) { return Math.max(0, Math.floor(gb * 1000 / (c.esize * 1.03) / c.layers)); }
+function cpl(gb, c) { return Math.min(c.experts, Math.max(0, Math.floor(gb * 1000 / (c.esize * 1.03) / c.layers))); }
 function buildZipfCDF(n, a = 1.05) {
   const cdf = new Float64Array(n);
   let total = 0;
@@ -217,6 +217,9 @@ function simulateColibriPrefill(c, V, D, P, pin, unitGB, rawUnitGB, profile = co
     let totalMass = 0;
     let storageMissMass = 0;
     let transferMissMass = 0;
+    // Warming below admits hot experts in rank order. CPU experts do not consume GPU slots.
+    let gpuRank = 0;
+    const hostSlots = pin + Math.max(D[l].cap, P[l].cap);
     for (let e = 0; e < uniquePerLayer; e++) {
       const device = colibriExpertDeviceForRun(profile, l, e, c.seed);
       const inVram = device === 'gpu' && V[l].has(e);
@@ -225,8 +228,10 @@ function simulateColibriPrefill(c, V, D, P, pin, unitGB, rawUnitGB, profile = co
       if (c.arch === 'discrete' && device === 'gpu' && !inVram) compulsoryTransfer++;
       const weight = 1 / Math.pow(e + 1, 1.05);
       totalMass += weight;
-      if (!inVram && !hostResident) storageMissMass += weight;
-      if (c.arch === 'discrete' && device === 'gpu' && !inVram) transferMissMass += weight;
+      const onGpu = device === 'gpu' && c.arch === 'discrete';
+      const warmGpu = onGpu && gpuRank++ < V[l].cap;
+      if (!warmGpu && e >= hostSlots) storageMissMass += weight;
+      if (onGpu && !warmGpu) transferMissMass += weight;
     }
     storageRequests += compulsoryStorage + Math.ceil(repeatedActivationsPerLayer * storageMissMass / Math.max(EPS, totalMass));
     transferEntries += compulsoryTransfer + Math.ceil(repeatedActivationsPerLayer * transferMissMass / Math.max(EPS, totalMass));
@@ -235,10 +240,7 @@ function simulateColibriPrefill(c, V, D, P, pin, unitGB, rawUnitGB, profile = co
   const storageGB = storageRequests * unitGB;
   const prefillStorage = new StorageResource(c);
   const storageJob = prefillStorage.reserveGB(storageGB, 0, 'prefill-expert-read', Math.max(1, storageRequests), 1);
-  const transferGB = transferEntries * unitGB;
-  const transferMs = c.arch === 'discrete'
-    ? transferGB / Math.max(EPS, Math.min(c.pcieBW, c.dramBW)) * 1000
-    : 0;
+  const expertTransferGB = transferEntries * unitGB;
   const computeBreakdown = colibriPrefillComputeForRun(c, profile);
   const computeMs = computeBreakdown.computeMs;
 
@@ -248,10 +250,15 @@ function simulateColibriPrefill(c, V, D, P, pin, unitGB, rawUnitGB, profile = co
   const deviceKvCap = c.arch === 'discrete' && profile.attentionDevice === 'gpu' ? Math.max(0, c.vram - c.vcache - deviceReserveGB) : 0;
   const hostKvFraction = initialKvGB > EPS ? Math.max(0, initialKvGB - deviceKvCap) / initialKvGB : 0;
   const kvAttentionGB = prompt * (c.context + prompt / 2) * kvPerTokenGB * c.mem.kvTouchFraction;
+  const kvTransferGB = c.arch === 'discrete' && profile.attentionDevice === 'gpu'
+    ? kvAttentionGB * hostKvFraction : 0;
+  const transferGB = expertTransferGB + kvTransferGB;
+  const transferMs = c.arch === 'discrete'
+    ? transferGB / Math.max(EPS, Math.min(c.pcieBW, c.dramBW)) * 1000 : 0;
   let dramTrafficGB;
   if (profile.mode === 'legacy') {
     const activeWeightGB = prompt * (c.resident + c.layers * c.active * rawUnitGB);
-    dramTrafficGB = storageGB + (c.arch === 'unified' ? activeWeightGB + kvAttentionGB : transferGB + kvAttentionGB * hostKvFraction);
+    dramTrafficGB = storageGB + (c.arch === 'unified' ? activeWeightGB + kvAttentionGB : expertTransferGB + kvAttentionGB * hostKvFraction);
   } else if (c.arch === 'unified') {
     const activeWeightGB = prompt * (c.resident + c.layers * c.active * rawUnitGB);
     dramTrafficGB = storageGB + activeWeightGB + kvAttentionGB;
@@ -259,7 +266,7 @@ function simulateColibriPrefill(c, V, D, P, pin, unitGB, rawUnitGB, profile = co
     const cpuExpertGB = prompt * c.layers * computeBreakdown.cpuActive * rawUnitGB;
     const cpuResidentGB = profile.attentionDevice === 'cpu' ? prompt * c.resident : 0;
     const hostKvGB = profile.attentionDevice === 'cpu' ? kvAttentionGB : kvAttentionGB * hostKvFraction;
-    dramTrafficGB = storageGB + transferGB + cpuExpertGB + cpuResidentGB + hostKvGB;
+    dramTrafficGB = storageGB + expertTransferGB + cpuExpertGB + cpuResidentGB + hostKvGB;
   }
   const dramMs = dramTrafficGB / Math.max(EPS, c.dramBW) * 1000;
 
@@ -321,11 +328,12 @@ function simulateColibri(input = readColibri(), options = {}) {
   const profile = colibriProfileForRun(input);
   let c = applyColibriPlacement(input);
   const R = rng(c.seed);
+  const prefetchRng = rng(BigInt(c.seed) ^ 0x9E3779B97F4A7C15n);
   const unitGB = c.esize * 1.03 / 1000;
   const rawUnitGB = c.esize / 1000;
   const storage = new StorageResource(c);
   const link = new LinkResource(c);
-  const V = Array.from({ length: c.layers }, () => new LRU(cpl(c.vcache, c)));
+  const V = Array.from({ length: c.layers }, () => new LRU(c.arch === 'discrete' ? cpl(c.vcache, c) : 0));
   const D = Array.from({ length: c.layers }, () => new LRU(cpl(c.dcache, c)));
   const P = Array.from({ length: c.layers }, () => new LRU(c.odirect ? 0 : cpl(c.page, c)));
   for (const [tier, caches, snapshots] of [['v', V, options.cacheState?.v], ['d', D, options.cacheState?.d], ['p', P, options.cacheState?.p]]) {
@@ -437,7 +445,7 @@ function simulateColibri(input = readColibri(), options = {}) {
     tokenCompressionTrafficGB += touch.compressionTrafficGB;
     tokenCompressionCpuMs += touch.compressionCpuMs;
 
-    const tokenKvTouchGB = (state.kvUncompressedGB + state.kvCompressedOriginalGB) * c.mem.kvTouchFraction;
+    const tokenKvTouchGB = touch.kvReadGB;
     const previousRoutes = last.map(route => route.slice());
     const routes = [];
     for (let l = 0; l < c.layers; l++) {
@@ -527,13 +535,15 @@ function simulateColibri(input = readColibri(), options = {}) {
       tokenDemandGB += dj.gb;
 
       const hostGB = gpuHostSources.length * unitGB;
-      const lj = link.reserveGB(hostGB, readyAt);
+      const hostKvGB = c.arch === 'discrete' && profile.attentionDevice === 'gpu'
+        ? tokenKvTouchGB / c.layers : 0;
+      const lj = link.reserveGB(hostGB + hostKvGB, readyAt);
       tokenPcieGB += lj.gb;
       tot.pcieGB += lj.gb;
 
       let layerPrefetchGB = 0;
       if (c.pf && l + 1 < c.layers) {
-        const candidates = causalPrefetchCandidates(c, previousRoutes[l + 1], R);
+        const candidates = causalPrefetchCandidates(c, previousRoutes[l + 1], prefetchRng);
         const filtered = candidates.filter(e => {
           const gpuExpert = colibriExpertDeviceForRun(profile, l + 1, e, c.seed) === 'gpu';
           return e >= pin &&
@@ -573,7 +583,7 @@ function simulateColibri(input = readColibri(), options = {}) {
             ? (c.resident + tokenKvTouchGB) / c.layers
             : tokenKvTouchGB / c.layers;
         const layerActiveWeightGB = c.arch === 'unified' ? c.active * rawUnitGB : split.cpuActive * rawUnitGB;
-        const layerDramGB = demandGB + layerPrefetchGB + lj.gb + layerAttentionGB + layerActiveWeightGB;
+        const layerDramGB = demandGB + layerPrefetchGB + (lj.gb - hostKvGB) + layerAttentionGB + layerActiveWeightGB;
         const layerDramFloorMs = layerDramGB / Math.max(EPS, c.dramBW) * 1000;
         const layerElapsed = Math.max(baseLayerElapsed, layerDramFloorMs);
         layerDramStallMs = Math.max(0, layerElapsed - baseLayerElapsed);
@@ -648,9 +658,9 @@ function simulateColibri(input = readColibri(), options = {}) {
     let baseElapsed = now - ts + tokenPressureCompressionCpuMs;
     let dramStallMs;
     if (profile.mode === 'legacy') {
-      const kvTouchGB = (state.kvUncompressedGB + state.kvCompressedOriginalGB) * c.mem.kvTouchFraction;
+      const kvTouchGB = touch.kvReadGB;
       const loadWriteGB = tokenSSDGB;
-      const activeWeightGB = c.arch === 'unified' ? c.layers * c.active * rawUnitGB + c.resident : tokenPcieGB;
+      const activeWeightGB = c.arch === 'unified' ? c.layers * c.active * rawUnitGB + c.resident : tokenPcieGB - (profile.attentionDevice === 'gpu' ? tokenKvTouchGB : 0);
       dramTrafficGB = activeWeightGB + kvTouchGB + loadWriteGB + swapTrafficGB + tokenCompressionTrafficGB;
       const dramFloorMs = dramTrafficGB / c.dramBW * 1000;
       const finalElapsedLegacy = Math.max(baseElapsed, dramFloorMs);
@@ -741,8 +751,8 @@ function simulateColibri(input = readColibri(), options = {}) {
   const computeProfile = profile.mode === 'legacy' ? profile : { ...profile, actualCpuExpertFraction, actualGpuExpertFraction: 1 - actualCpuExpertFraction };
   return {
     mode: 'colibri', c, tokens, tot, state, avg, tps, ssdPt, startupStorageGB, decodeStorageGB, hit, prefill, prefillBreakdown, prefillStorageEvents, ttft, agg,
-    ssdBound, pcieBound, dramBound, observed, ssdBusy: storage.busy, ssdQueue: storage.queue,
-    storageByKind: storage.byKind,
+    ssdBound, pcieBound, dramBound, observed, ssdBusy: storage.busy + prefillBreakdown.storageMs, ssdQueue: storage.queue,
+    storageByKind: { ...storage.byKind, 'prefill-expert-read': prefillBreakdown.storageGB },
     computeProfile,
     quantizationProfile: profile.quantization,
     initialCompressionCpuMs: initialPressure.compressionCpuMs,

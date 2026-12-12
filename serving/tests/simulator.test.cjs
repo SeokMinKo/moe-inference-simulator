@@ -1649,7 +1649,7 @@ test('REQ-006: swap-in bytes contribute once to Colibri DRAM traffic', () => {
   const token = result.tokens[0].memory;
   assert.ok(token.swapInGB > 0 && token.swapOutGB > 0);
   const activeWeightGB = 19 / 1000;
-  const expected = activeWeightGB + token.kvResidentGB + token.swapInGB + token.swapOutGB;
+  const expected = activeWeightGB + 60_000 * 182 / 1e6 + token.swapInGB + token.swapOutGB;
   assert.ok(Math.abs(token.dramTrafficGB - expected) < 1e-9, `${token.dramTrafficGB} != ${expected}`);
 });
 
@@ -1691,7 +1691,7 @@ test('REQ-006: swap-in bytes contribute once to AFM DRAM traffic', () => {
   assert.equal(result.error, undefined);
   const token = result.tokens[0].memory;
   assert.ok(token.swapInGB > 0 && token.swapOutGB > 0);
-  const expected = result.d.activeGB + token.kvResidentGB + token.swapInGB + token.swapOutGB;
+  const expected = result.d.activeGB + 60_000 * 182 / 1e6 + token.swapInGB + token.swapOutGB;
   assert.ok(Math.abs(token.dramTrafficGB - expected) < 1e-9, `${token.dramTrafficGB} != ${expected}`);
 });
 
@@ -2250,7 +2250,7 @@ test('P0: serving TPOT percentile excludes first-token latency', () => {
 
 test('P0: AFM p95 uses the nearest-rank index without selecting the 100th percentile', () => {
   const c = afmConfig({
-    output: 20,
+    output: 21, // One first token and twenty decode intervals.
     context: 1,
     host: 64,
     freq: 19,
@@ -2273,7 +2273,7 @@ test('P0: AFM p95 uses the nearest-rank index without selecting the 100th percen
 
   assert.equal(result.error, undefined);
   const maxTpot = Math.max(...result.tokens.map(token => token.tpot));
-  assert.equal(result.tokens.length, 20);
+  assert.equal(result.tokens.length - 1, 20);
   assert.ok(result.p95 < maxTpot, `p95 ${result.p95} incorrectly selected maximum ${maxTpot}`);
 });
 
@@ -2804,4 +2804,63 @@ test('REQ-004: DRAM-bound TTFT and TPS improve with DRAM bandwidth', () => {
   const fast = simulator.simulateColibri({ ...base, dramBW: 10 });
   assert.ok(fast.ttft < slow.ttft / 5, `${slow.ttft} -> ${fast.ttft}`);
   assert.ok(fast.tps > slow.tps * 5, `${slow.tps} -> ${fast.tps}`);
+});
+
+test('Audit C2 unified mode cannot use phantom VRAM, large cache counts do not wrap',()=>{
+  const c=colibriConfig({layers:1,experts:1,active:1,pinned:0,prompt:128,vcache:1,output:2,pf:false});
+  assert.equal(simulator.simulateColibri(c).prefillBreakdown.storageRequests,128);
+  const small={...c,host:4096,vcache:0,dcache:4096,esize:0.001};
+  assert.equal(simulator.simulateColibri(small).prefillBreakdown.storageRequests,1);
+});
+
+test('Audit C3 prefetch policy may not change demand routing',()=>{
+  const c=colibriConfig({layers:2,experts:16,active:2,pinned:0,prompt:0,output:10,dcache:0.082,recall:0,budget:180});
+  const off=simulator.simulateColibri({...c,pf:false});
+  const on=simulator.simulateColibri(c);
+  assert.equal(on.tot.pfIssued,0);
+  assert.deepEqual(on.cacheState,off.cacheState);
+  assert.equal(on.tot.demandGB,off.tot.demandGB);
+});
+
+test('Audit C4 logical host KV touches precede swap-in and subsequent reclamation',()=>{
+  const c=afmConfig();
+  c.mem.kvTouchFraction=0.25;
+  const state=simulator.createMemoryState(c,'afm3',1);
+  state.kvCompressedOriginalGB=2;
+  state.kvSwapRawOriginalGB=3;
+  state.kvSwapCompressedOriginalGB=4;
+  const touch=simulator.touchMemoryAtTokenStart(c,state,new simulator.StorageResource(c),0);
+  assert.equal(touch.kvReadGB,2.5);
+});
+
+test('Audit C5 Colibri totals reconcile with startup and decode event bytes',()=>{
+  const r=simulator.simulateColibri(colibriConfig({layers:1,active:1,experts:1,pinned:0,prompt:1,dcache:1,output:1}));
+  assert.equal(r.storageByKind['prefill-expert-read'],0.01957);
+  assert.equal(r.ssdBusy,r.prefillBreakdown.storageMs);
+  assert.equal(Object.values(r.storageByKind).reduce((x,y)=>x+y,0),r.startupStorageGB+r.decodeStorageGB);
+});
+
+test('Audit D2 swap write service uses configured write speed in shared scheduling',()=>{
+  const c=afmConfig({host:8,context:8192,kvKB:1000,ssdBW:9.2,output:2});
+  c.mem.swapWriteRatio=0.2;
+  const r=simulator.simulateAFM(c);
+  const scheduled=simulator.simulateServing(c,[{id:'r',arrivalMs:0,output:2}]);
+  assert.ok(r.state.totalSwapOutGB>0);
+  assert.ok(Math.abs(scheduled.resources.ssd.busyMs-r.ssdBusy)<1e-7);
+});
+
+test('Audit D5 simultaneous requests account for swap created only by joint KV pressure',()=>{
+  const c=afmConfig({host:12,context:4096,kvKB:1000,output:2,conc:2,lat:0,ssdBW:10});
+  c.mem.swapWriteRatio=0.2;
+  const r=simulator.runSimulationConfig(c);
+  assert.ok(r.state.totalSwapInGB>0 && r.state.totalSwapOutGB>0);
+  const nonSwap=r.tot.initialReadGB*2;
+  const expected=r.state.totalSwapInGB+r.state.totalSwapOutGB+nonSwap;
+  assert.ok(Math.abs(r.serving.resources.ssd.workGB-expected)<1e-7);
+  assert.ok(r.serving.makespanMs>=r.state.totalSwapInGB/c.ssdBW*1000);
+});
+
+test('Audit D6 no tail percentile for a one-token AFM request',()=>{
+  const r=simulator.simulateAFM(afmConfig({output:1}));
+  assert.equal(r.p95,null);
 });

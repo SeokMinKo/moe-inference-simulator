@@ -228,8 +228,14 @@ const Lab = (() => {
     startup.reserveGB(startupGB, 0, 'resident-load');
     const startupSec = startup.busy / 1000;
     const pressureGB = { weights, kv, total }[v.pressure];
-    function path(tokens, prefill) {
-      const union = math.expertUnion({ ...m, sharing: prefill ? 1 : v.sharing }, tokens);
+    function path(tokens, prefill, decoders = 0) {
+      let union = math.expertUnion({ ...m, sharing: prefill ? 1 : v.sharing }, tokens);
+      if (prefill && decoders && v.sharing !== 1) {
+        // Independent prompt picks fill any slots outside the decode union.
+        const fixed = math.expertUnion({ ...m, sharing: v.sharing }, decoders);
+        const miss = (1 - m.active / m.experts) ** (tokens - decoders);
+        union = Math.ceil(m.experts - (m.experts - fixed) * miss - 1e-9);
+      }
       const selected = (bank * union) / m.experts;
       const lookup = q ? (tokens * 2048 * 2) / 1e9 : 0; // One 2048-wide embedding at layer 2
       const work = 2 * m.activeB * tokens * repeat;
@@ -407,7 +413,7 @@ const Lab = (() => {
       const n = Math.min(fresh - pos, width),
         at = start + pos;
       const segment = n === width ? whole : tail;
-      const kvGB = batch * (geo.read(at) + (connected ? geo.write(at, n) : geo.size(at + n) - geo.size(at)));
+      const kvGB = batch * (geo.read(at) + geo.write(at, n));
       preRead+=batch*geo.read(at);
       preKV += kvGB;
       preSeconds += segment.duration(kvGB);
@@ -418,21 +424,18 @@ const Lab = (() => {
     const gaps = intervals(true);
     let decRead=0,kvSum = 0,
       decodeTime = 0;
-    if (connected) {
-      for (let j = 0; j < steps; j++) {
-        const at = start + fresh + j;
-        const bytes = batch * (geo.read(at) + geo.write(at, 1));
-        decRead+=batch*geo.read(at);
-        kvSum += bytes;
-        const dt = dec.duration(bytes);
-        gaps.add(dt);
-        decodeTime += dt;
-      }
-    } else {
-      const mean = start + (steps - 1) / 2;
-      decRead=batch*geo.read(mean)*steps;
-      kvSum = batch * (geo.read(mean) + geo.size(1)) * steps;
-      decodeTime = dec.duration(kvSum / steps) * steps;
+    // TG starts at its own depth. Nonlinear windows, strided writes and
+    // compute/BW transitions must be evaluated before averaging.
+    const decodeStart = connected ? start + fresh : start;
+    for (let j = 0; j < steps; j++) {
+      const at = decodeStart + j;
+      const read = batch * geo.read(at);
+      const bytes = read + batch * geo.write(at, 1);
+      decRead += read;
+      kvSum += bytes;
+      const dt = dec.duration(bytes);
+      if (connected) gaps.add(dt);
+      decodeTime += dt;
     }
     const decode = steps
       ? summarize(dec, kvSum / steps, decodeTime / steps)
@@ -527,8 +530,8 @@ const Lab = (() => {
         if (!row.left) row.produced = 1;
       }
       const count = pp + decodeCount;
-      const key = pp ? count : -count;
-      if (!segments.has(key)) segments.set(key, path(count, pp > 0));
+      const key = pp ? count * (slots + 1) + decodeCount : -count;
+      if (!segments.has(key)) segments.set(key, path(count, pp > 0, decodeCount));
       const step = segments.get(key);
       const dt = step.duration(reads);
       gaps.add(dt, decodeCount);

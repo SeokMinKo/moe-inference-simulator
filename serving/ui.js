@@ -153,6 +153,7 @@ function guidedSweepParameterFor(resourceId, config) {
   if (resourceId === 'compute') {
     if (config?.mode === 'afm3') return 'ffn';
     if (config?.mode === 'bigmoe-edge') return 'runtime.attentionMs';
+    if (config?.compute?.mode === 'calibrated') return 'compute.' + config.compute.attentionDevice + '.attentionMs';
     return 'attn';
   }
   if (resourceId === 'capacity-policy') return 'host';

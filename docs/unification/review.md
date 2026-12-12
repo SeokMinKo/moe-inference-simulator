@@ -28,7 +28,7 @@
 아래의 독립 단계와 Warm 가정은 Benchmark 기준이다. 기본 End-to-End의 길이 누적, Cold 적재, 토큰 예산과 배치 스케줄링은 [워크로드 계산](workloads.md)에서 정의한다.
 
 - W ≈ 2 × 활성 파라미터 × 처리 토큰 수. GLM에는 반복 계수를 적용한다. attention score와 softmax, 라우터·변환·멀티모달 커널은 별도 산정하지 않는다. 혼합 정밀도 장치 간 TOPS 환산은 시나리오 가정이다.
-- 공통 부분과 routed bank를 총량 및 활성 크기에서 역산한다. E개 중 k개를 고르는 N개 독립 선택의 합집합은 ceil(E × (1 − (1 − k/E)^N)). Prefill은 N = prompt × batch, Decode는 N = batch다. KV depth는 각 독립 실험의 시작점이다. KV 용량에는 두 실험 중 더 긴 길이를 쓴다. 평균 Decode step은 중간 깊이에서 평가한다. 두 측정값을 합쳐 TTFT를 만들지 않는다.
+- 공통 부분과 routed bank를 총량 및 활성 크기에서 역산한다. E개 중 k개를 고르는 N개 독립 선택의 합집합은 ceil(E × (1 − (1 − k/E)^N)). Prefill은 N = prompt × batch, Decode는 N = batch다. KV depth는 각 독립 실험의 시작점이다. KV 용량에는 두 실험 중 더 긴 길이를 쓴다. Decode는 각 step에서 읽기와 쓰기, 연산 및 전송 시간을 계산한 뒤 평균한다. 두 측정값을 합쳐 TTFT를 만들지 않는다.
 - Trunk, KV/state와 reserve, expert bank, PLE 순으로 배치한다. 공통 부분과 expert 하나를 확보하지 못하면 속도는 null이다. 균등 선택과 warm cache를 가정해 선택량 × 비상주율로 miss를 추정한다. PLE는 16개 조회별 4 KiB 읽기를 가정한다. SSD service = ceil(requests / QD) × latency + bytes / min(SSD BW, DRAM BW). 두 종류의 I/O가 같은 자원을 쓴다. 총 시간은 max(연산, DRAM) + SSD service. SSD landing은 전송에 포함한다. 실제 페이지 병합, DMA 중첩, PCIe와 콜드 스타트는 이 근사식에 없다.
 - Storage 탭은 모든 배치에 동일한 물리식을 쓴다. Colibri에는 단일 요청, 평균 KV, 별도 모델의 3% packing을 뺀 expert 크기와 PLE 상주 가정을 전달한다. 원래 앱의 OS 예약·cold 설정과 커널 시간은 별도다. 이 때문에 두 경로의 TPS 일치는 검증 목표가 아니다. 0 depth는 Colibri가 받지 않아 전환을 막는다.
 
@@ -48,7 +48,7 @@
 
 [Gufo 공개 표](https://github.com/gufo-org/gufo/blob/main/docs/internal/models/qwen4-35b-a3b/BENCHMARKS.md) 2026-12-04~07, Strix Halo 128 GB, ROCm 10.1, Gufo release 및 llama.cpp 59b71652, 단일 AR. Q4 첫 표의 양자화는 같은 문서의 Q4 설명과 traffic에 따라 UD-Q4_K_XL로 해석했다. Q8 표는 UD-Q8_K_XL 명시. KV 정밀도는 독립 계측값이 아니며 기본 FP16 시나리오에서만 매칭한다.
 
-16개 끝점과 8개 중간점의 역할을 고정한다. 양자화 2 × 엔진 2 × 단계 2마다 f = depth/32768, 예측 TPS = 1 / ((1−f)/TPS₀ + f/TPS₃₂₇₆₈). 예를 들어 Gufo Q4 decode는 1/(0.75/60.3 + 0.25/57.5) = 59.57 tok/s이고 실측 57.8 대비 오차는 3.07%다. 오차 = |예측−실측| / 실측 × 100, 각 행의 가중치는 같다. 보간값은 물리 상한 및 용량 검사 후에만 사용한다. 이 방식은 범위 안에서 경험적 지연을 추정한다. 물리 모델의 오차를 5%로 검증한 결과로 해석할 수 없다.
+16개 끝점과 8개 중간점의 역할을 고정한다. 양자화 2 × 엔진 2 × 단계 2마다 f = depth/32768, 예측 TPS = 1 / ((1−f)/TPS₀ + f/TPS₃₂₇₆₈). 예를 들어 Gufo Q4 decode는 1/(0.75/60.3 + 0.25/57.5) = 59.57 tok/s이고 실측 57.8 대비 오차는 3.07%다. 오차 = |예측−실측| / 실측 × 100, 각 행의 가중치는 같다. 보간값은 물리 상한 및 용량 검사 후에만 사용하며 단계 시간도 해당 처리량으로 다시 계산한다. 이 방식은 범위 안에서 경험적 지연을 추정한다. 물리 모델의 오차를 5%로 검증한 결과로 해석할 수 없다.
 
 [RTX 3070 Laptop 사용자 실험](https://www.reddit.com/r/LowEndLocalAI/comments/1yewiro/)의 짧은 입력에서는 llama.cpp 39.3, Strata 71 tok/s였다. [다른 Halo 사용자](https://www.reddit.com/r/StrixHalo/comments/1ycvq4o/)의 Q8_0 41.7 tok/s는 MTP 사용값이다. 서로 다른 경로를 같은 계수로 학습시키면 오프로딩, 추측 수락률, 커널 변경이 한 항에 섞인다. 이 값들은 비교 전용이다.
 

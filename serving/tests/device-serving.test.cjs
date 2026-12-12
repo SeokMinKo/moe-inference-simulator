@@ -196,3 +196,31 @@ test('PR3: scheduler options that change results are included in the Run ID', ()
   assert.notEqual(immediate.runId, batched.runId);
   assert.match(sim.simulateServing(c, requests(2), { batchWindowMs: null }).error, /batchWindowMs must be finite/);
 });
+
+test('Audit C1 calibrated compulsory loads warm both caches before repeated uses',()=>{
+  const c=config({layers:1,experts:1,active:1,prompt:128,cold:true,pinned:0});
+  const {prefillBreakdown:p} = sim.simulateColibri(c);
+  assert.equal(p.storageRequests,1);
+  assert.equal(p.transferEntries,1);
+  assert.equal(sim.simulateColibri({...c,vcache:0,dcache:0}).prefillBreakdown.storageRequests,128);
+});
+
+test('Audit C6 discrete GPU attention reads spilled host KV over PCIe once',()=>{
+  const c=config({vram:1.8,vcache:1,context:5000,kvKB:1000,layers:1,experts:1,active:1,
+    output:1,pcieBW:1,mem:{...mem(),kvTouchFraction:1}});
+  const gpu=sim.simulateColibri(c);
+  assert.equal(gpu.tokens[0].pcieGB,5);
+  assert.ok(gpu.ttft>=5000);
+  const cpu=sim.simulateColibri({...c,compute:compute({attentionDevice:'cpu'})});
+  assert.equal(cpu.tokens[0].pcieGB,0);
+  const pp=sim.simulateColibri({...c,prompt:1}).prefillBreakdown;
+  assert.ok(pp.transferGB>=5);
+});
+
+test('Audit D1 a lone request defaults to no waiting for a batch and grouped requests pay the window once',()=>{
+  const c=config({output:1,layers:1});
+  const run=(n,w)=>sim.simulateServing({...c,conc:n},requests(n,1),{batchWindowMs:w}).requests[0].ttftMs;
+  assert.equal(run(1,undefined),run(1,0));
+  assert.equal(run(1,2),run(1,0)+2);
+  assert.ok(Math.abs(run(2,2)-run(2,0)-2)<1e-9);
+});

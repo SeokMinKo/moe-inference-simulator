@@ -32,7 +32,7 @@ Sources: [vLLM quantized KV cache](https://docs.vllm.ai/en/latest/features/quant
 
 Usable DRAM bandwidth d = dramBW × dramUse/100. Effective delivery u = min(ufs, d). UFS means expert bytes delivered into their final cache location, including I/O overhead. The incoming write is counted once in elapsed time; DRAM destination bandwidth remains a limit.
 
-At repick, miss bytes m = S(1 − effectiveHit/100). Effective hit = max(inputHit, 100 × max(0, 2 − E/U)). The overlap floor follows from two retained sets of cardinality U in a universe of E. The UI raises the hit input and flashes it when necessary. Initial miss m0 = S(1 − initialHit/100), independently of subsequent hit rate.
+At repick, miss bytes m = S(1 − effectiveHit/100). Effective hit = max(inputHit, 100 × max(0, 2 − E/U)). The overlap floor follows from two retained sets of cardinality U in a universe of E. The UI preserves the entered hit assumption and reports the effective hit after applying this floor. Initial miss m0 = S(1 − initialHit/100), independently of subsequent hit rate.
 
 One predictor run/request costs predictorMs/1000 seconds. Batch predictor cost p = B × predictorMs/1000 assumes serialized runs; it is a conservative choice, not a measured predictor scaling curve. Repick pause = m/u + p. No compute/I/O overlap, prefetch, extra staging copy or decompression is modeled. A selected set stays fixed for the window. One initial set is used throughout prefill. W=1 still uses this project-specific IFP predictor and is not a benchmark for standard routing.
 

@@ -156,6 +156,7 @@ function renderBigMoeEdge(r) {
   $('summary').innerHTML = rows([
     ['Backend contract', 'bigmoe-llamacpp-cpu/v1'],
     ['Execution', 'serial · CPU-only'],
+    ['Routing', '고정 expert 집합 · 캐시 재사용 상한 시나리오'],
     ['CPU threads', r.c.runtime.threads],
     ['I/O lanes / O_DIRECT', `${r.c.runtime.ioThreads} / ${r.c.runtime.odirect ? '사용' : '사용 안 함'}`],
     ['Architecture / quantization', `${r.c.model.arch} / ${r.c.model.quantization}`],
@@ -193,16 +194,17 @@ function renderColibri(r) {
   const criticalPath = Object.entries(prefillPaths).sort((a, b) => b[1] - a[1])[0][0];
   $('summary').innerHTML = rows([
     ...(r.serving ? [
+      ['서빙 TTFT P50 / P95', `${ms(r.serving.p50TtftMs)} / ${ms(r.serving.p95TtftMs)}`],
       ['이벤트 스케줄러 처리량', `${fmt(r.serving.throughputTPS, 2)} tok/s`],
       ['요청 수 / 완료 토큰 수', `${r.serving.requests.length} / ${r.serving.completedTokens}`],
       ['서빙 토큰 P50 / P95', `${ms(r.serving.p50TokenMs)} / ${ms(r.serving.p95TokenMs)}`],
       ['공유 SSD 누적 큐 대기 (작업 합계)', ms(r.serving.resources.ssd.queueMs)]
     ] : []),
-    ['전체 처리량 상한', `${fmt(r.agg, 2)} tok/s`],
+    ['단일 요청 TTFT', ms(r.ttft)],
     ['배치 정책 / DRAM / VRAM 캐시', `${r.c.placementInfo.policy} / ${fmt(r.c.dcache, 2)} / ${fmt(r.c.vcache, 2)} GB`],
     ['프리필 임계 경로', `${criticalPath} · ${ms(r.prefill)}`],
     ['프리필 연산/스토리지/PCIe/DRAM', `${ms(prefillPaths.Compute)} / ${ms(prefillPaths.Storage)} / ${ms(prefillPaths.PCIe)} / ${ms(prefillPaths.DRAM)}`],
-    ['프리필 Expert 스토리지/전송', `${fmt(r.prefillBreakdown.storageGB, 2)} / ${fmt(r.prefillBreakdown.transferGB, 2)} GB`],
+    ['프리필 SSD / PCIe (호스트 KV 포함)', `${fmt(r.prefillBreakdown.storageGB, 2)} / ${fmt(r.prefillBreakdown.transferGB, 2)} GB`],
     ['SSD / PCIe / DRAM 병목 상한', `${fmt(r.ssdBound, 2)} / ${Number.isFinite(r.pcieBound) ? fmt(r.pcieBound, 2) : 'N/A'} / ${fmt(r.dramBound, 2)}`],
     ['스토리지 관측/설정 대역폭', `${fmt(r.observed, 2)} / ${fmt(r.c.ssdBW, 2)} GB/s`],
     ['스토리지 사용/큐 대기', `${ms(r.ssdBusy)} / ${ms(r.ssdQueue)}`],
@@ -238,6 +240,7 @@ function renderAFM(r) {
   const avgSwitch = r.switches.length ? r.tot.periodicGB / r.switches.length : 0;
   $('summary').innerHTML = rows([
     ...(r.serving ? [
+      ['서빙 TTFT P50 / P95', `${ms(r.serving.p50TtftMs)} / ${ms(r.serving.p95TtftMs)}`],
       ['이벤트 스케줄러 처리량', `${fmt(r.serving.throughputTPS, 2)} tok/s`],
       ['요청 수 / 완료 토큰 수', `${r.serving.requests.length} / ${r.serving.completedTokens}`],
       ['서빙 토큰 P50 / P95', `${ms(r.serving.p50TokenMs)} / ${ms(r.serving.p95TokenMs)}`],
@@ -253,7 +256,7 @@ function renderAFM(r) {
     ['전환당 평균 읽기', mb(avgSwitch)],
     ['스왑 읽기 / 쓰기', `${fmt(r.storageByKind['swap-in-read'] || 0, 2)} / ${fmt(r.storageByKind['swap-out-write'] || 0, 2)} GB`],
     ['NAND 관측/설정 대역폭', `${fmt(r.observed, 3)} / ${fmt(r.c.ssdBW, 2)} GB/s`],
-    ['전체 처리량 상한', `${fmt(r.agg, 2)} tok/s`]
+    ['단일 요청 TTFT', ms(r.ttft)]
   ]);
   const last = r.tokens[r.tokens.length - 1].memory;
   $('memory').innerHTML = rows([
@@ -268,7 +271,7 @@ function renderAFM(r) {
   ]);
   $('modelStatus').innerHTML = `<b>추정 모델 · AFM 3 V1.6.2 이벤트/자원 모델</b><br>Run ID: <code>${r.runId || 'single-request'}</code><br>공유 Expert와 현재 Routed Expert 집합은 고정 상주합니다. 동시성 &gt; 1에서는 공유 이벤트 기반 자원과 배치 연산을 사용합니다.<br><br><span class="afmMark">Constant Table 없음:</span> 실제 Expert ID와 레이어 마스크를 복원하지 않고, 중복률 기반 델타 로딩을 사용합니다.`;
 }
-function clearRenderedResult() {
+function resetResultPlayback() {
   if (typeof stop === 'function') stop();
   if (typeof anim === 'object' && anim) {
     anim.result = null;
@@ -277,6 +280,14 @@ function clearRenderedResult() {
     anim.action = null;
     anim.paused = false;
   }
+  if (typeof tokenIOApi === 'function') {
+    tokenIOPendingUpdate = null;
+    tokenIOPendingState = null;
+    tokenIOApi()?.reset?.();
+  }
+}
+function clearRenderedResult() {
+  resetResultPlayback();
   for (const id of ['ttft', 'tpot', 'tps', 'ssdpt', 'hit', 'mem']) $(id).textContent = '—';
   for (const id of ['summary', 'pressureSummary', 'memory', 'modelStatus', 'comparisonSummary', 'traceSummary', 'storageTraceSummary']) $(id).innerHTML = '';
   $('token').innerHTML = '';
@@ -316,10 +327,17 @@ function render(r) {
     $('warn').textContent = localizedSimulationError(r.error);
     return;
   }
+  if (typeof anim === 'object' && anim?.result !== r) {
+    resetResultPlayback();
+    $('progress').style.width = '0';
+    $('token').textContent = '';
+    $('status').textContent = '결과 확인 · 재생 대기';
+    if (typeof updateTokenIOPlayback === 'function') updateTokenIOPlayback(r, 0, { status: 'idle' });
+  }
   $('warn').hidden = !r.oom;
   if (r.oom) $('warn').textContent = '시뮬레이션이 OOM/하드 압력에 도달했습니다. 마지막 완료 토큰 이후 결과는 제공되지 않습니다.';
   $('ttft').textContent = ms(r.ttft);
-  $('tpot').textContent = ms(r.avg);
+  $('tpot').textContent = r.tokens.length > 1 ? ms(r.avg) : '—';
   $('tpsLabel').textContent = '전체 TPS';
   $('tps').textContent = fmt(r.serving?.throughputTPS ?? r.agg ?? r.tps, 2);
   $('ssdpt').textContent = r.mode === 'afm3' ? mb(r.ssdPt) : `${fmt(r.ssdPt, 2)} GB`;
@@ -327,7 +345,8 @@ function render(r) {
   $('mem').textContent = `${fmt(r.state.peakPhysicalGB, 1)} GB 최대`;
   const insight = createBottleneckInsight(r);
   const primaryPressure = insight?.phases?.flatMap(phase => phase.resources || []).sort((a, b) => b.score - a.score)[0];
-  const peakTpotEntry = (r.tokens || []).reduce((peak, token, index) => !peak || token.tpot > peak.value ? { index, value: token.tpot } : peak, null);
+  const peakTpotEntry = (r.tokens || []).slice(1).reduce((peak, token, index) =>
+    !peak || token.tpot > peak.value ? { index:index+1, value:token.tpot } : peak, null);
   const memoryPercent = r.c?.host > 0 ? r.state.peakPhysicalGB / r.c.host : 0;
   const swapFact = r.state.swapStartToken === null ? '스왑 시작 없음' : `토큰 ${r.state.swapStartToken}부터 스왑`;
   const peakTpotFact = peakTpotEntry ? `TPOT 최고 ${ms(peakTpotEntry.value)} (토큰 ${peakTpotEntry.index + 1})` : 'TPOT 추세 없음';
@@ -344,6 +363,10 @@ function render(r) {
   drawPerformance(r);
   renderStorageIO(r);
   drawMemory(r);
+  if (typeof baselineScenario !== 'undefined' && baselineScenario) {
+    if (r.oom) $('comparisonSummary').textContent = 'OOM · 비교 불가';
+    else updateComparison({ runId:r.runId, result:summarizeSimulationResult(r) });
+  }
 }
 
 function renderTraceTable(r) {

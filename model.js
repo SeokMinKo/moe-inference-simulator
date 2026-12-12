@@ -2,7 +2,7 @@
 const KV_FORMAT_BITS=Object.freeze({fp16:16,bf16:16,fp8:8,int8:8,int4:4});
 function calculateKV(v){
  const mode=v.kvMode??'reference',format=v.kvFormat??'fp16',bits=KV_FORMAT_BITS[format];
- if(!['reference','geometry'].includes(mode)||!bits)throw new Error('Choose a valid KV sizing method and format.');
+ if(!['reference','geometry'].includes(mode)||!Object.hasOwn(KV_FORMAT_BITS,format))throw new Error('Choose a valid KV sizing method and format.');
  let referenceKB=v.kvKB;
  if(mode==='geometry'){
   for(const k of ['kvLayers','kvHeads','kvDim'])if(!Number.isSafeInteger(v[k])||v[k]<=0)throw new Error('KV layers, heads and head dimension must be positive whole numbers.');
@@ -16,7 +16,11 @@ function calculateKV(v){
 }
 
 function expertUnion(v,batch){
- return v.sharing===0?v.active:v.sharing===2?Math.min(v.experts,batch*v.active):Math.min(v.experts,Math.ceil(v.experts*(1-(1-v.active/v.experts)**batch)-1e-9));
+ const max=Math.min(v.experts,batch*v.active);
+ if(v.sharing===0||batch===1)return v.active;
+ if(v.sharing===2)return max;
+ const mean=-v.experts*Math.expm1(batch*Math.log1p(-v.active/v.experts));
+ return Math.max(v.active,Math.min(max,Math.ceil(mean-1e-9)));
 }
 
 function simulateMoE(v){

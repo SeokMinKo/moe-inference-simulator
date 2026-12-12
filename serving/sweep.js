@@ -152,8 +152,17 @@ function setSweepPath(object, path, value) {
 }
 
 function normalizeSweepRelations(config, changedPaths) {
-  if (config.mode !== 'afm3') return config;
   const paths = new Set(changedPaths);
+  if (config.mode === 'bigmoe-edge') {
+    const r = config.runtime;
+    if (paths.has('runtime.cacheMode') && !paths.has('runtime.cacheMiB')) {
+      if (r.cacheMode === 'off') r.cacheMiB = 0;
+      else if (r.cacheMode === 'fixed' && !r.cacheMiB) r.cacheMiB = bigMoeEdgePreset().runtime.cacheMiB;
+    } else if (paths.has('runtime.cacheMiB') && !paths.has('runtime.cacheMode')) {
+      r.cacheMode = r.cacheMiB === 0 ? 'off' : 'fixed';
+    }
+  }
+  if (config.mode !== 'afm3') return config;
   const activeOnly = paths.has('active') && !paths.has('shared');
   const sharedOnly = paths.has('shared') && !paths.has('active');
   if (activeOnly && config.shared > config.active) config.shared = config.active;
@@ -246,9 +255,9 @@ function simulateSweepConfig(config) {
 }
 
 function summarizeSweepResult(result) {
-  if (!result || result.error) {
+  if (!result || result.error || result.oom || result.state?.oom) {
     const oom = Boolean(result?.oom || result?.state?.oom || /\boom\b/i.test(String(result?.error || '')));
-    return { status: oom ? 'oom' : 'invalid', reason: String(result?.error || 'Simulation failed.'), oom, ttftMeanMs: null, ttftP50Ms: null, ttftP95Ms: null, singleTPS: null, aggregateTPS: null };
+    return { status: oom ? 'oom' : 'invalid', reason: String(result?.error || (oom ? 'Simulation reached OOM or hard pressure.' : 'Simulation failed.')), oom, ttftMeanMs: null, ttftP50Ms: null, ttftP95Ms: null, singleTPS: null, aggregateTPS: null };
   }
   const ttfts = result.serving?.requests?.map(request => request.ttftMs).filter(Number.isFinite) || [result.ttft].filter(Number.isFinite);
   const singleTPS = Number(result.tps);

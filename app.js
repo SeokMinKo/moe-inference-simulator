@@ -16,16 +16,14 @@
  function update(){
   try{
    const v=Object.fromEntries(keys.map(k=>[k,typeof defaults[k]==='string'?el(k).value:(el(k).value.trim()===''?NaN:Number(el(k).value))]));
-   if(Number.isInteger(v.experts)&&v.experts>0&&v.active>v.experts){v.active=v.experts;el('active').value=String(v.active);flash(el('active'));}
    el('active').setAttribute('max',String(v.experts));
-   if(Number.isSafeInteger(v.active)&&v.active>0&&Number.isSafeInteger(v.experts)&&v.experts>=v.active&&Number.isFinite(v.hit)&&v.hit>=0&&v.hit<=100){const floor=100*Math.max(0,2-v.experts/v.active);if(v.hit<floor){v.hit=floor;el('hit').value=String(floor);flash(el('hit'));}}
    const geometry=v.kvMode==='geometry';el('kvKB').disabled=geometry;for(const k of ['kvLayers','kvHeads','kvDim'])el(k).disabled=!geometry;
    for(const k of ['kvMetadataPct','kvExtraUs'])el(k).disabled=KV_FORMAT_BITS[v.kvFormat]===16;
    document.querySelectorAll('[data-preset],[data-labstep]').forEach(b=>{b.disabled=el(b.dataset.preset||b.dataset.labstep).disabled;});
    const r=simulateMoE(v);
    show('kvEffective',r.kv.effectiveKB.toFixed(3)+' KB');show('kvPayload',((v.prompt+999)*v.batch*r.kv.payloadKB/1e6).toFixed(3)+' GB');show('kvMetadata',((v.prompt+999)*v.batch*r.kv.metadataKB/1e6).toFixed(3)+' GB');show('kvRatio',r.kv.referenceKB?((r.kv.effectiveKB/r.kv.referenceKB)*100).toFixed(1)+'%':'—');
    show('kvFormula',`16-bit reference ${r.kv.referenceKB.toFixed(3)} KB × ${r.kv.bits}/16 + metadata = ${r.kv.effectiveKB.toFixed(3)} KB per token. Final KV: batch × (prompt + 999) × this size.`);
-if(v.hit<r.minimumHit){el('hit').value=String(r.minimumHit);flash(el('hit'));}drawRoof(v,r);keys.forEach(k=>el(k).removeAttribute('aria-invalid'));
+   drawRoof(v,r);keys.forEach(k=>el(k).removeAttribute('aria-invalid'));
    show('unionExperts',r.unionExperts);show('totalOutput',r.totalOutput.toLocaleString('en-US'));show('perSequenceTPS',r.feasible?r.perSequenceTPS.toFixed(2):'—');show('tpot',r.feasible?(r.tpot*1000).toFixed(1)+' ms':'—');
    show('tps',r.feasible?r.tps.toFixed(2):'—');show('ttft',r.feasible?r.ttft.toFixed(2):'—');show('quality',r.quality.toFixed(1));
    show('totalB',r.totalB.toFixed(3)+' B');show('activeB',r.activeB.toFixed(3)+' B');show('selectedGB',r.selectedGB.toFixed(3)+' GB');show('missGB',r.missGB.toFixed(3)+' GB');show('finalKV',r.finalKV.toFixed(3)+' GB');show('resident',r.resident.toFixed(2)+' / '+v.dramGB+' GB');show('repicks',r.repicks);
@@ -34,7 +32,7 @@ if(v.hit<r.minimumHit){el('hit').value=String(r.minimumHit);flash(el('hit'));}dr
    for(const [k,t] of Object.entries(times)){const b=el('bar-'+k);b.style.width=(r.feasible?t/r.requestSeconds*100:0)+'%';b.setAttribute('title',`${k}: ${t.toFixed(3)} s`);}
    show('time-note',r.feasible?`TTFT ${r.ttft.toFixed(1)}s · Decode ${r.decode.toFixed(1)}s · Repicks ${r.refillTotal.toFixed(1)}s`:'Allocation does not fit');
    el('status').classList.toggle('invalid',!r.feasible);
-   const all=r.minimumHit>0?` Retained-set overlap: hits ≥ ${r.minimumHit.toFixed(1)}%.`:'';
+   const all=r.minimumHit>0?` Effective hit ${r.effectiveHit.toFixed(1)}% · overlap ≥ ${r.minimumHit.toFixed(1)}%.`:'';
    el('status').textContent=r.feasible?`Initial pick + ${r.repicks} repicks. ${r.missGB.toFixed(3)} GB miss/pick ÷ ${r.loadBW.toFixed(2)} GB/s load BW + predictor = ${(r.refill*1000).toFixed(1)} ms/pick.${all}`:r.issues.join(' ');
   }catch(error){
    el('roof-dot').setAttribute('visibility','hidden');el('roof-prefill-dot').setAttribute('visibility','hidden');show('roof-readout','Complete the inputs to plot a result.');

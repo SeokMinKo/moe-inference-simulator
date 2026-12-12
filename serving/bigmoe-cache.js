@@ -15,8 +15,10 @@ class BigMoeByteLRU {
       this.entries.set(key, size);
       return true;
     }
-    if (!(this.capacityMiB > 0) || sizeMiB > this.capacityMiB) return false;
-    while (this.usedMiB + sizeMiB > this.capacityMiB && this.entries.size) {
+    // Bound floating-point summation error at exact fractional-MiB fits.
+    const limit = this.capacityMiB * (1 + Number.EPSILON * (this.entries.size + 2));
+    if (!(this.capacityMiB > 0) || sizeMiB > limit) return false;
+    while (this.usedMiB + sizeMiB > limit && this.entries.size) {
       const oldestKey = this.entries.keys().next().value;
       const oldestSize = this.entries.get(oldestKey);
       this.entries.delete(oldestKey);
@@ -24,7 +26,7 @@ class BigMoeByteLRU {
       this.evictions++;
     }
     this.entries.set(key, sizeMiB);
-    this.usedMiB += sizeMiB;
+    this.usedMiB = Math.min(this.capacityMiB, this.usedMiB + sizeMiB);
     return false;
   }
 }

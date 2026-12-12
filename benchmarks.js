@@ -34,7 +34,9 @@ const Bench = (() => {
       const f = v.depth / 32768;
       const rate = 1 / ((1 - f) / profile.start[i] + f / profile.end[i]);
       if (rate > p.raw) return;
+      p.rawSeconds = p.seconds;
       p.tps = rate;
+      p.seconds = p.tokens / rate;
       p.tops = (p.work * rate) / (1000 * p.tokens);
       p.hComp = 1 - p.tops / v.peak;
       p.calibrated = true;

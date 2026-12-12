@@ -63,11 +63,11 @@ class SharedServingResource {
     stats.queueMs += wait;
     this.phases[phase] = stats;
   }
-  reserveGB(gb, arrivalMs, requests = 1, phase = null) {
+  reserveGB(gb, arrivalMs, requests = 1, phase = null, bwRatio = 1) {
     if (!(gb > EPS)) return { start: arrivalMs, end: arrivalMs, wait: 0, service: 0, gb: 0 };
     const start = Math.max(arrivalMs, this.freeAt);
     const wait = start - arrivalMs;
-    const transfer = gb / Math.max(EPS, this.bandwidthGBs) * 1000;
+    const transfer = gb / Math.max(EPS, this.bandwidthGBs * bwRatio) * 1000;
     const waves = Math.ceil(Math.max(1, requests) / this.parallelism);
     const service = transfer + waves * this.latencyMs;
     const end = start + service;
@@ -162,7 +162,6 @@ function runSimulationConfig(config, servingOptions = {}, requestSpecs = undefin
     if (requestError) return { error: requestError, errorCode: 'INVALID_REQUESTS' };
     const result = simulateBigMoeEdge(config);
     result.c = config;
-    result.agg = result.tps || 0;
     result.runId = servingRunId(config, requests);
     return result;
   }
@@ -184,7 +183,7 @@ function runSimulationConfig(config, servingOptions = {}, requestSpecs = undefin
   };
   const result = engine(singleRequestConfig);
   if (result.error) return result;
-  const serving = simulateServing(placedConfig, requests, servingOptions);
+  const serving = simulateServing(placedConfig, requests, servingOptions, aggregateMemoryResult);
   if (serving.error) {
     return {
       ...result,
@@ -294,7 +293,36 @@ function validateServingRequests(config, requestSpecs, options) {
   return null;
 }
 
-function simulateServing(config, requestSpecs, options = {}) {
+// The aggregate trace assumes simultaneous, equal-length sequences. Distribute
+// its pressure work over those requests, retaining any larger local demand.
+// Other arrival patterns keep their individual traces and cache handoff.
+function servingPressure(config, requests, aggregate) {
+  if (requests.length < 2 || !requests.every(r =>
+    r.arrivalMs === requests[0].arrivalMs && r.output === config.output)) return null;
+  const trace = aggregate || (config.mode === 'afm3' ? simulateAFM(config) : simulateColibri(config));
+  if (trace.error || trace.oom) return {error:trace.error || 'Concurrent memory OOM.', oom:!!trace.oom};
+  const n = requests.length;
+  if (!trace.state.totalSwapOutGB && !trace.state.totalCompressionTrafficGB) return null;
+  return { tokens:trace.tokens, n, initialSwap:initialSwapOutGB(trace)/n, initialCpu:(trace.initialCompressionCpuMs || 0)/n };
+}
+
+function addPressureWork(pressure, index, token, work, config) {
+  if (!pressure) return 0;
+  const joint = pressure.tokens[index], n = pressure.n;
+  const read = Math.max(0, joint.memory.swapInGB/n - work.swapInGB);
+  const cpu = Math.max(0, joint.memoryCpuMs/n - work.memoryCpuMs);
+  const compression = Math.max(0, joint.memory.compressionTrafficGB/n - token.memory.compressionTrafficGB);
+  work.swapOutGB = Math.max(work.swapOutGB, joint.memory.swapOutGB/n);
+  const firstRead = read > EPS && work.swapInGB <= EPS;
+  work.swapInGB += read;
+  work.criticalDramGB += read + compression;
+  work.memoryCpuMs += cpu;
+  // The isolated trace already includes its own service. Add only new work.
+  return cpu + Math.max((read+compression)/config.dramBW*1000,
+    read/config.ssdBW*1000 + (firstRead ? config.lat/1000 : 0));
+}
+
+function simulateServing(config, requestSpecs, options = {}, aggregate = null) {
   const validation = validateSimulationConfig(config);
   if (!validation.valid) {
     return { error: `Invalid configuration: ${formatConfigErrors(validation)}`, validationErrors: validation.errors };
@@ -317,6 +345,8 @@ function simulateServing(config, requestSpecs, options = {}) {
     };
   });
   const isSingleRequest = requests.length === 1;
+  const pressure = servingPressure(config, requests, aggregate);
+  if (pressure?.error) return pressure;
 
   const resources = {
     ssd: new SharedServingResource('ssd', config.ssdBW, config.lat / 1000, config.qd || 1),
@@ -326,7 +356,7 @@ function simulateServing(config, requestSpecs, options = {}) {
     compute: new SharedServingResource('compute')
   };
   const queue = new EventQueue();
-  const batchWindowMs = options.batchWindowMs === undefined ? 2 : options.batchWindowMs;
+  const batchWindowMs = options.batchWindowMs ?? (isSingleRequest ? 0 : 2);
   const readyBatch = [];
   let dispatchScheduled = false;
   let sharedColibriCacheState = null;
@@ -354,7 +384,7 @@ function simulateServing(config, requestSpecs, options = {}) {
           : 0;
         const patch = resources.patch.reserveMs(initialPatchMs, storage.end, 'prefill');
         const prefill = resources.compute.reserveMs(config.prompt / config.prefillTPS * 1000, patch.end, 'prefill');
-        const compression = resources.compute.reserveMs(request.trace.initialCompressionCpuMs || 0, prefill.end, 'prefill');
+        const compression = resources.compute.reserveMs(Math.max(request.trace.initialCompressionCpuMs || 0, pressure?.initialCpu || 0), prefill.end, 'prefill');
         const analyticReadyAt = event.time + Math.max(0, request.trace.ttft - (request.trace.tokens[0]?.tpot || 0));
         readyAt = Math.max(compression.end, analyticReadyAt);
       } else {
@@ -364,18 +394,19 @@ function simulateServing(config, requestSpecs, options = {}) {
         const pcie = resources.pcie.reserveGB(breakdown.transferGB || 0, event.time, 1, 'prefill');
         const compute = resources.compute.reserveMs(breakdown.computeMs || 0, event.time, 'prefill');
         const prefillReady = Math.max(storage.end, dram.end, pcie.end, compute.end);
-        const compression = resources.compute.reserveMs(request.trace.initialCompressionCpuMs || 0, prefillReady, 'prefill');
+        const compression = resources.compute.reserveMs(Math.max(request.trace.initialCompressionCpuMs || 0, pressure?.initialCpu || 0), prefillReady, 'prefill');
         const prefillMs = Math.max(0, request.trace.ttft - (request.trace.tokens[0]?.tpot || 0));
         const contentionWait = isSingleRequest ? 0 : Math.max(storage.wait, dram.wait, pcie.wait, compute.wait);
         readyAt = Math.max(event.time + prefillMs + contentionWait, compression.end);
       }
-      resources.ssd.reserveGB(initialSwapOutGB(request.trace), readyAt, 1, 'prefill');
+      resources.ssd.reserveGB(Math.max(initialSwapOutGB(request.trace), pressure?.initialSwap || 0), readyAt, 1, 'prefill', config.mem.swapWriteRatio);
       queue.push({ time: readyAt, type: 'token-ready', request });
     } else if (event.type === 'token-ready') {
       const token = request.trace.tokens[request.nextToken];
       if (!token) continue;
       const phase = request.nextToken === 0 ? 'first-token' : 'decode';
       const work = tokenWork(token);
+      const pressureMs = addPressureWork(pressure, request.nextToken, token, work, config);
       const swapIn = resources.ssd.reserveGB(work.swapInGB, event.time, work.swapInGB > EPS ? 1 : 0, phase);
       const storage = resources.ssd.reserveGB(work.demandGB, swapIn.end, Math.max(1, work.demandRequests), phase);
       const dram = resources.dram.reserveGB(work.criticalDramGB, event.time, 1, phase);
@@ -383,13 +414,13 @@ function simulateServing(config, requestSpecs, options = {}) {
       const storageWait = swapIn.wait + storage.wait;
       const contentionWait = isSingleRequest ? 0 : Math.max(storageWait, dram.wait, pcie.wait);
       queue.push({
-        time: event.time + contentionWait,
+        time: event.time + contentionWait + pressureMs,
         type: 'data-ready',
         request,
         token,
         work,
         phase,
-        baselineCompleteAt: event.time + token.tpot + contentionWait
+        baselineCompleteAt: event.time + token.tpot + contentionWait + pressureMs
       });
     } else if (event.type === 'data-ready') {
       readyBatch.push(event);
@@ -411,7 +442,7 @@ function simulateServing(config, requestSpecs, options = {}) {
         const prefetch = resources.ssd.reserveGB(item.work.prefetchGB, item.time, Math.max(1, item.work.prefetchRequests), item.phase);
         resources.dram.reserveGB(item.work.prefetchGB, prefetch.end, 1, item.phase);
         const swapSource = resources.dram.reserveGB(item.work.swapOutGB, item.time, 1, item.phase);
-        resources.ssd.reserveGB(item.work.swapOutGB, swapSource.end, 1, item.phase);
+        resources.ssd.reserveGB(item.work.swapOutGB, swapSource.end, 1, item.phase, config.mem.swapWriteRatio);
       }
       const batchFactor = 1 + 0.08 * Math.max(0, batch.length - 1);
       const maxCompute = Math.max(...batch.map(item => item.work.computeMs));
@@ -426,7 +457,7 @@ function simulateServing(config, requestSpecs, options = {}) {
       const batchOverhead = Math.max(0, batchService - maxCompute - maxPatch);
       for (const item of batch) {
         const admissionDelay = batchReady - item.time;
-        const memoryCpuContention = Math.max(0, memoryCpuReady - item.time - item.work.memoryCpuMs);
+        const memoryCpuContention = Math.max(0, memoryCpuReady - batchReady - item.work.memoryCpuMs);
         const resourceWait = isSingleRequest ? 0 : memoryCpuContention + patch.wait + compute.wait;
         const completeAt = Math.max(item.baselineCompleteAt + admissionDelay + resourceWait + batchOverhead, memoryCpuReady, patch.end, compute.end);
         queue.push({ time: completeAt, type: 'complete', request: item.request, token: item.token, batchSize: batch.length });

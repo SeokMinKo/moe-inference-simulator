@@ -18,7 +18,7 @@ function summarizeSimulationResult(result) {
   return {
     completedTokens: serving?.completedTokens ?? result.tokens?.length ?? result.completedTokens ?? 0,
     ttftMs: Number(serving?.p50TtftMs ?? result.ttft ?? result.requests?.[0]?.ttftMs ?? 0),
-    tpotMs: serving ? serving.p50TokenMs : Number(result.avg ?? result.p50TokenMs ?? 0),
+    tpotMs: serving ? serving.p50TokenMs : result.tokens?.length === 1 ? null : Number(result.avg ?? result.p50TokenMs ?? 0),
     throughputTPS: Number(serving?.throughputTPS ?? result.throughputTPS ?? result.agg ?? result.tps ?? 0),
     peakMemoryGB: Number(result.state?.peakPhysicalGB ?? 0),
     peakSwapGB: Number(result.state?.peakSwapGB ?? 0),
@@ -310,7 +310,8 @@ function parseScenarioArtifactAsync(text) {
 
 function compareResultSummaries(baseline, candidate) {
   const metrics = ['ttftMs', 'tpotMs', 'throughputTPS', 'peakMemoryGB'];
-  return Object.fromEntries(metrics.map(metric => [metric, Number(candidate[metric] || 0) - Number(baseline[metric] || 0)]));
+  return Object.fromEntries(metrics.map(metric => [metric, candidate[metric] == null || baseline[metric] == null
+    ? null : candidate[metric] - baseline[metric]]));
 }
 
 function resultSummariesMatch(expected, actual) {
@@ -348,7 +349,34 @@ function setControlValue(id, value) {
 }
 
 function applyScenarioConfig(config) {
-  for (const [key, id] of Object.entries(CONFIG_CONTROL_MAP)) setControlValue(id, config[key]);
+  for (const [key, id] of Object.entries(CONFIG_CONTROL_MAP)) {
+    if (key === 'runtime' && config.mode !== 'afm3') continue;
+    setControlValue(id, config[key]);
+  }
+  if (config.mode === 'colibri') {
+    const compute = config.compute, q = config.quantization;
+    setControlValue('deviceComputeMode', compute?.mode || 'legacy');
+    if (compute?.mode === 'calibrated') {
+      setControlValue('deviceAttentionDevice', compute.attentionDevice);
+      setControlValue('deviceExpertDevice', compute.expertDevice);
+      for (const unit of ['cpu','gpu']) {
+        for (const field of ['SpeedScale','AttentionMs','ExpertMs','ParallelExperts','PrefillSpeedup']) {
+          const key = field[0].toLowerCase() + field.slice(1);
+          setControlValue('device' + (unit === 'cpu' ? 'Cpu' : 'Gpu') + field, compute[unit]?.[key]);
+        }
+      }
+      setControlValue('deviceCpuExpertFraction', compute.hybrid?.cpuExpertFraction);
+      setControlValue('deviceHybridExecution', compute.hybrid?.execution);
+      setControlValue('deviceOverlapEfficiency', compute.hybrid?.overlapEfficiency);
+      setControlValue('deviceQuantFormat', q?.format);
+      for (const field of ['PayloadMode','WeightBits','Packing','ExpertParamsM','ManualExpertMB',
+        'CpuKernelMultiplier','GpuKernelMultiplier','DequantMode','CpuDequantBW','GpuDequantBW']) {
+        setControlValue('device' + field, q?.[field[0].toLowerCase() + field.slice(1)]);
+      }
+    }
+    const control = $('deviceComputeMode');
+    if (control?.dispatchEvent) control.dispatchEvent(new Event('change',{bubbles:true}));
+  }
   for (const [key, id] of Object.entries(MEMORY_CONTROL_MAP)) setControlValue(id, config.mem?.[key]);
   if (typeof markModelPresetCustom === 'function') markModelPresetCustom();
   if (typeof markGuidedHardwareCustom === 'function') markGuidedHardwareCustom();
@@ -389,7 +417,7 @@ function updateComparison(candidate) {
     return;
   }
   const delta = compareResultSummaries(baselineScenario.result, candidate.result);
-  const signed = (value, unit) => `${value >= 0 ? '+' : ''}${fmt(value, 2)} ${unit}`;
+  const signed = (value, unit) => value == null ? '—' : `${value >= 0 ? '+' : ''}${fmt(value, 2)} ${unit}`;
   target.innerHTML = rows([
     ['Baseline → candidate', `${baselineScenario.runId} → ${candidate.runId}`],
     ['Δ TTFT', signed(delta.ttftMs, 'ms')],
@@ -405,7 +433,7 @@ function downloadScenario() {
     ? readAFM()
     : $('mode').value === 'bigmoe-edge' ? readBigMoeEdge() : readColibri());
   const telemetryEvidence = config.mode === 'bigmoe-edge' && typeof getBigMoeImportedEvidence === 'function'
-    ? getBigMoeImportedEvidence()
+    ? (Object.hasOwn(lastResult,'telemetryEvidence') ? lastResult.telemetryEvidence : getBigMoeImportedEvidence())
     : null;
   const artifact = createScenarioArtifact(config, lastResult, typeof activeSweepExecution !== 'undefined' ? activeSweepExecution : null, telemetryEvidence);
   const blob = new Blob([JSON.stringify(artifact, null, 2)], { type: 'application/json' });
@@ -445,6 +473,16 @@ function restoreScenarioUIState(state) {
   if (activeSweepExecution) renderSweepResults(activeSweepExecution); else resetSweepResults();
 }
 
+// Keep the verified source schema. Re-exporting here would assign a V5
+// identity to a validated V4 replay.
+function verifiedComparison({artifact, replayResult}) {
+  const result = summarizeSimulationResult(replayResult);
+  if (replayResult.runId !== artifact.runId) throw new Error('Imported scenario replay produced a different run ID.');
+  if (!resultSummariesMatch(artifact.result, result)) throw new Error('Imported scenario replay did not reproduce the stored result summary.');
+  if (!bottleneckInsightsMatch(artifact.insight, createBottleneckInsight(replayResult))) throw new Error('Imported scenario replay did not reproduce the stored bottleneck insight.');
+  return {runId:artifact.runId, result};
+}
+
 async function importScenarioFile(file) {
   if (!file || !Number.isFinite(file.size) || file.size > 1_000_000) throw new Error('Scenario artifact is too large; maximum size is 1MB.');
   const sweepBusy = (typeof sweepPreparing !== 'undefined' && sweepPreparing)
@@ -469,10 +507,12 @@ async function importScenarioFile(file) {
       const result = verified.replayResult;
       lastResult = result;
       render(result);
-      const replay = createScenarioArtifact(result.c, result, null, artifact.telemetryEvidence);
-      if (replay.runId !== artifact.runId) throw new Error('Imported scenario replay produced a different run ID.');
-      if (!resultSummariesMatch(artifact.result, replay.result)) throw new Error('Imported scenario replay did not reproduce the stored result summary.');
-      if (!bottleneckInsightsMatch(artifact.insight, replay.insight)) throw new Error('Imported scenario replay did not reproduce the stored bottleneck insight.');
+      const replay = verifiedComparison(verified);
+      if (artifact.schemaVersion === 'moe-ssd-sim/v6') {
+        const envelope = createScenarioArtifact(result.c, result, null, artifact.telemetryEvidence);
+        if (envelope.runId !== artifact.runId) throw new Error('BigMoE telemetry replay identity mismatch.');
+        result.telemetryEvidence = artifact.telemetryEvidence;
+      }
       if (artifact.sweep) {
         activeSweepExecution = {
           schema: artifact.sweep.schema,

@@ -126,7 +126,7 @@ function deviceServingComputeServiceMs(work, profile) {
   return attentionRuntimeMs + expertMs;
 }
 
-function simulateDeviceServing(config, requestSpecs, options = {}) {
+function simulateDeviceServing(config, requestSpecs, options = {}, aggregate = null) {
   const validation = validateSimulationConfig(config);
   if (!validation.valid) return { error: `Invalid configuration: ${formatConfigErrors(validation)}`, validationErrors: validation.errors };
   const requestError = validateServingRequests(config, requestSpecs, options);
@@ -137,6 +137,8 @@ function simulateDeviceServing(config, requestSpecs, options = {}) {
     trace: null, traceIndex: index, nextToken: 0, completed: [], firstTokenAt: null, completionMs: null
   }));
   const isSingleRequest = requests.length === 1;
+  const pressure = servingPressure(config, requests, aggregate);
+  if (pressure?.error) return pressure;
   const resources = {
     ssd: new SharedServingResource('ssd', config.ssdBW, config.lat / 1000, config.qd || 1),
     pcie: new SharedServingResource('pcie', Math.min(config.pcieBW || Infinity, config.dramBW), 0, 1),
@@ -146,7 +148,7 @@ function simulateDeviceServing(config, requestSpecs, options = {}) {
     gpuCompute: new SharedServingResource('gpuCompute')
   };
   const queue = new EventQueue();
-  const batchWindowMs = options.batchWindowMs === undefined ? 2 : options.batchWindowMs;
+  const batchWindowMs = options.batchWindowMs ?? (isSingleRequest ? 0 : 2);
   const readyBatch = [];
   let dispatchScheduled = false;
   let sharedColibriCacheState = null;
@@ -172,25 +174,26 @@ function simulateDeviceServing(config, requestSpecs, options = {}) {
       const prefillWork = deviceServingPrefillWork(request.trace, config, profile);
       const compute = deviceServingReserveCompute(resources, prefillWork, event.time, 'prefill', profile);
       const prefillResourceReady = Math.max(storage.end, dram.end, pcie.end, compute.end);
-      const compression = resources.cpuCompute.reserveMs(request.trace.initialCompressionCpuMs || 0, prefillResourceReady, 'prefill');
+      const compression = resources.cpuCompute.reserveMs(Math.max(request.trace.initialCompressionCpuMs || 0, pressure?.initialCpu || 0), prefillResourceReady, 'prefill');
       const analyticPrefillMs = Math.max(0, request.trace.ttft - (request.trace.tokens[0]?.tpot || 0));
       const contentionWait = isSingleRequest ? 0 : Math.max(storage.wait, dram.wait, pcie.wait, compute.wait);
       const readyAt = Math.max(event.time + analyticPrefillMs + contentionWait, compression.end);
-      resources.ssd.reserveGB(initialSwapOutGB(request.trace), readyAt, 1, 'prefill');
+      resources.ssd.reserveGB(Math.max(initialSwapOutGB(request.trace), pressure?.initialSwap || 0), readyAt, 1, 'prefill', config.mem.swapWriteRatio);
       queue.push({ time: readyAt, type: 'token-ready', request });
     } else if (event.type === 'token-ready') {
       const token = request.trace.tokens[request.nextToken];
       if (!token) continue;
       const phase = request.nextToken === 0 ? 'first-token' : 'decode';
       const work = deviceServingTokenWork(token, profile);
+      const pressureMs = addPressureWork(pressure, request.nextToken, token, work, config);
       const swapIn = resources.ssd.reserveGB(work.swapInGB, event.time, work.swapInGB > EPS ? 1 : 0, phase);
       const storage = resources.ssd.reserveGB(work.demandGB, swapIn.end, Math.max(1, work.demandRequests), phase);
       const dram = resources.dram.reserveGB(work.criticalDramGB, event.time, 1, phase);
       const pcie = resources.pcie.reserveGB(work.pcieGB, event.time, 1, phase);
       const contentionWait = isSingleRequest ? 0 : Math.max(swapIn.wait + storage.wait, dram.wait, pcie.wait);
       queue.push({
-        time: event.time + contentionWait, type: 'data-ready', request, token, work, phase,
-        baselineCompleteAt: event.time + token.tpot + contentionWait
+        time: event.time + contentionWait + pressureMs, type: 'data-ready', request, token, work, phase,
+        baselineCompleteAt: event.time + token.tpot + contentionWait + pressureMs
       });
     } else if (event.type === 'data-ready') {
       readyBatch.push(event);
@@ -212,7 +215,7 @@ function simulateDeviceServing(config, requestSpecs, options = {}) {
         const prefetch = resources.ssd.reserveGB(item.work.prefetchGB, item.time, Math.max(1, item.work.prefetchRequests), item.phase);
         resources.dram.reserveGB(item.work.prefetchGB, prefetch.end, 1, item.phase);
         const swapSource = resources.dram.reserveGB(item.work.swapOutGB, item.time, 1, item.phase);
-        resources.ssd.reserveGB(item.work.swapOutGB, swapSource.end, 1, item.phase);
+        resources.ssd.reserveGB(item.work.swapOutGB, swapSource.end, 1, item.phase, config.mem.swapWriteRatio);
       }
       const batchFactor = 1 + 0.08 * Math.max(0, batch.length - 1);
       const maxPatch = Math.max(...batch.map(item => item.work.patchMs));
@@ -236,7 +239,7 @@ function simulateDeviceServing(config, requestSpecs, options = {}) {
       const batchOverhead = Math.max(0, scheduledService - analyticService);
       for (const item of batch) {
         const admissionDelay = batchReady - item.time;
-        const memoryCpuContention = Math.max(0, memoryCpuReady - item.time - item.work.memoryCpuMs);
+        const memoryCpuContention = Math.max(0, memoryCpuReady - batchReady - item.work.memoryCpuMs);
         const resourceWait = isSingleRequest ? 0 : memoryCpuContention + patch.wait + compute.wait;
         const completeAt = Math.max(
           item.baselineCompleteAt + admissionDelay + resourceWait + batchOverhead,
@@ -300,10 +303,10 @@ function installDeviceServingScheduler() {
   if (globalThis.__DEVICE_SERVING_INSTALLED__) return false;
   if (typeof simulateServing !== 'function') return false;
   const legacySimulateServing = simulateServing;
-  simulateServing = function deviceAwareServing(config, requestSpecs, options = {}) {
+  simulateServing = function deviceAwareServing(config, requestSpecs, options = {}, aggregate = null) {
     return deviceServingIsCalibratedColibri(config)
-      ? simulateDeviceServing(config, requestSpecs, options)
-      : legacySimulateServing(config, requestSpecs, options);
+      ? simulateDeviceServing(config, requestSpecs, options, aggregate)
+      : legacySimulateServing(config, requestSpecs, options, aggregate);
   };
   globalThis.__DEVICE_SERVING_INSTALLED__ = Object.freeze({ schema: DEVICE_SERVING_SCHEMA });
   return true;

@@ -32,7 +32,7 @@ test('runSimulationConfig dispatches BigMoEEdge without Colibri placement or ser
   assert.equal(result.engine, 'BigMoEEdge');
   assert.equal(result.mode, 'bigmoe-edge');
   assert.equal(result.c.mode, 'bigmoe-edge');
-  assert.equal(result.agg, result.tps);
+  assert.ok(Math.abs(result.agg - 2000 / (result.ttft + result.tokens[1].tpot)) < 1e-10);
   assert.equal(result.resources.pcieGB, 0);
   assert.equal(result.resources.vramGB, 0);
 });
@@ -94,4 +94,13 @@ test('release manifest ships every BigMoE runtime and preserves production load 
   const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
   assert.match(html, /bigmoe-config\.js[\s\S]*bigmoe-cache\.js[\s\S]*bigmoe-edge\.js[\s\S]*bigmoe-telemetry\.js[\s\S]*serving\.js/);
   assert.match(html, /repro\.js[\s\S]*artifact-v6\.js[\s\S]*playback\.js/);
+});
+
+test('Audit D3 BigMoE separates TTFT, subsequent intervals and E2E throughput',()=>{
+  const {runSimulationConfig,bigMoeEdgePreset}=loadIntegration();
+  const r=runSimulationConfig({...bigMoeEdgePreset(),output:3,prompt:1000});
+  const tail=r.tokens[1].tpot+r.tokens[2].tpot;
+  assert.ok(Math.abs(r.avg-tail/2)<1e-8);
+  assert.ok(Math.abs(r.agg-3000/(r.ttft+tail))<1e-10);
+  assert.equal(r.tokens[0].storageServiceMs,r.tokens[0].storageEvents[0].service);
 });

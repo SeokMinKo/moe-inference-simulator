@@ -502,11 +502,15 @@ test('PR4: Simulation Worker fails closed on the same malformed calibrated confi
   const invalid = colibriConfig({ compute: calibratedCompute({ mode: '' }) });
   workerSandbox.onmessage({ data: { config: invalid } });
 
-  assert.match(workerSandbox.posted.error, /compute\.mode/);
+  assert.equal(workerSandbox.posted.metrics.status, 'invalid');
+  assert.equal(workerSandbox.posted.metrics.aggregateTPS, null);
+  assert.match(workerSandbox.posted.metrics.reason, /compute\.mode/);
 
   const unknown = colibriConfig({ compute: { ...calibratedCompute(), extra: true } });
   workerSandbox.onmessage({ data: { config: unknown } });
-  assert.match(workerSandbox.posted.error, /compute\.extra/);
+  assert.equal(workerSandbox.posted.metrics.status, 'invalid');
+  assert.equal(workerSandbox.posted.metrics.aggregateTPS, null);
+  assert.match(workerSandbox.posted.metrics.reason, /compute\.extra/);
 });
 
 test('PR1: invalid calibrated settings fail closed', () => {

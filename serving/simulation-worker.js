@@ -26,11 +26,7 @@ installDeviceExperienceModel();
 
 self.onmessage = event => {
   try {
-    const result = runSimulationConfig(sweepClone(event.data.config));
-    if (result.error) {
-      self.postMessage({ error: String(result.error) });
-      return;
-    }
+    const result = simulateSweepConfig(sweepClone(event.data.config));
     self.postMessage({
       config: sweepClone(result.c || event.data.config),
       metrics: summarizeSweepResult(result),

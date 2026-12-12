@@ -246,3 +246,36 @@ test('BigMoEEdge V6 artifact round-trips through replay Worker and rejects execu
   const rejected = worker.dispatch(JSON.stringify(exported));
   assert.match(rejected.error, /runtime\.execution|UNSUPPORTED_EXECUTION|serial/i);
 });
+
+test('Audit D4 exact decimal cache fit retains all ten entries',()=>{
+  const {sandbox}=loadWorker('simulation-worker.js');
+  const hits=vm.runInContext(`(()=>{
+    const cache=new BigMoeByteLRU(47.25);
+    for(let i=0;i<10;i++)cache.access(i,1.575*3);
+    return Array.from({length:10},(_,i)=>cache.access(i,1.575*3)).filter(Boolean).length;
+  })()`,sandbox);
+  assert.equal(hits,10);
+});
+
+test('Audit E1 sweep workers classify failed points and continue with success',()=>{
+  const worker=loadWorker('simulation-worker.js');
+  const config=vm.runInContext('bigMoeEdgePreset()',worker.sandbox);
+  const run=patch=>worker.dispatch({config:{...config, ...patch}});
+  assert.equal(run({host:2}).metrics?.status,'oom');
+  assert.equal(run({output:-1}).metrics?.status,'invalid');
+  assert.equal(run({output:3}).metrics?.status,'completed');
+});
+
+test('Audit E2 changing one cache control preserves the cache contract',()=>{
+  const {sandbox}=loadWorker('simulation-worker.js');
+  const values=vm.runInContext(`(()=>{
+    const c=bigMoeEdgePreset();
+    c.runtime.cacheMode='off';
+    normalizeSweepRelations(c,['runtime.cacheMode']);
+    const mb=c.runtime.cacheMiB;
+    c.runtime.cacheMiB=256;
+    normalizeSweepRelations(c,['runtime.cacheMiB']);
+    return [mb,c.runtime.cacheMode];
+  })()`,sandbox);
+  assert.deepEqual([...values],[0,'fixed']);
+});

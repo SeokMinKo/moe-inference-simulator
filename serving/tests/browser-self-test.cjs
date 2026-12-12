@@ -39,6 +39,7 @@ const document = {
   }
 };
 
+const initialControls=structuredClone(elements);
 const moduleSource = ['core.js', 'help.js', 'presets.js', 'config.js', 'memory.js', 'colibri.js', 'afm.js', 'bigmoe-config.js', 'bigmoe-cache.js', 'bigmoe-edge.js', 'serving.js', 'advisor.js', 'storage-io.js', 'sweep.js', 'repro.js', 'playback.js', 'render.js', 'sweep-ui.js', 'ui.js']
   .filter(file => fs.existsSync(path.join(root, file)))
   .map(file => fs.readFileSync(path.join(root, file), 'utf8'))
@@ -1358,4 +1359,69 @@ test('P1: browser App integrity test remains independent of the selected Kimi K3
   assert.equal(output.includes('FAIL'), false, output);
   assert.equal(output.includes('ERROR'), false, output);
   assert.match(output, /22\/22 passed$/);
+});
+
+test('Audit E3 playback stops at the last completed token of partial OOM',()=>{
+  const n=vm.runInContext(`(()=>{
+    startAnim({mode:'afm3',c:{output:5},ttft:5,oom:true,tokens:[{tpot:2},{tpot:3}]});
+    return anim.parts.length;
+  })()`,sandbox);
+  assert.equal(n,2);
+  vm.runInContext('begin();emit()',sandbox);
+  assert.match(elements.get('status').textContent,/OOM.*2\/5/);
+});
+
+test('Audit E4 imported device settings and guided sweeps refer to the same engine',()=>{
+  const before=new Map([...elements].map(([id,control])=>[id,{...control}]));
+  const snapshot=vm.runInContext(`(()=>{
+    const config={...readColibri(),mode:'colibri',compute:{mode:'calibrated',attentionDevice:'cpu',
+      expertDevice:'hybrid',cpu:{attentionMs:17},hybrid:{cpuExpertFraction:0.6}},
+      quantization:{format:'int4',weightBits:4,manualExpertMB:7}};
+    applyScenarioConfig(config);
+    const values=['deviceComputeMode','deviceAttentionDevice','deviceCpuAttentionMs',
+      'deviceCpuExpertFraction','deviceManualExpertMB'].map(k=>$(k).value);
+    const runtime=$('afmRuntime').value;
+    applyScenarioConfig(bigMoeEdgePreset());
+    return [...values,guidedSweepParameterFor('compute',config),runtime===$('afmRuntime').value];
+  })()`,sandbox);
+  elements.clear();
+  before.forEach((value,id)=>elements.set(id,value));
+  assert.deepEqual([...snapshot],['calibrated','cpu','17','0.6','7','compute.cpu.attentionMs',true]);
+});
+
+test('Audit E5 integrity check verifies the installed artifact format by replay',()=>{
+  const controls=structuredClone(initialControls);
+  const ctx=vm.createContext({console,document:{getElementById:id=>controls.get(id)},performance:{now:()=>0},setTimeout:()=>0,clearTimeout:()=>{}});
+  const v5=fs.readFileSync(path.join(root,'artifact-v5.js'),'utf8');
+  const verified=vm.runInContext(moduleSource+'\n'+v5+'\n'+selfTestSource+
+    '\ninstallArtifactV5();verifyIntegrityScenario(readColibri())',ctx);
+  assert.equal(verified,true);
+});
+
+test('Audit E6 comparison preserves missing TPOT and verified replay identity',()=>{
+  const ctx=vm.createContext({console,document:{getElementById:id=>initialControls.get(id)}});
+  vm.runInContext(moduleSource,ctx);
+  assert.equal(vm.runInContext("compareResultSummaries({tpotMs:null},{tpotMs:4}).tpotMs",ctx),null);
+  const runId=vm.runInContext(`(()=>{
+    const c={...readColibri(),mode:'colibri',prompt:1,output:2,conc:1,host:512,layers:1,experts:2,active:1};
+    const r=runSimulationConfig(c);
+    const a=createScenarioArtifact(r.c,r);
+    const replay=parseScenarioArtifactReplay(JSON.stringify(a));
+    return verifiedComparison(replay).runId===a.runId;
+  })()`,ctx);
+  assert.equal(runId,true);
+});
+
+test('Audit E7: integrity results open outside expert-only controls in basic mode', () => {
+  const area = document.getElementById('integrityResults');
+  area.hidden = true;
+  const menu = { open: true };
+  document.getElementById('test').closest = () => menu;
+  vm.runInContext('tests()', sandbox);
+  assert.equal(area.hidden, false);
+  assert.equal(area.open, true);
+  assert.equal(menu.open, false);
+  assert.match(document.getElementById('integritySummary').textContent, /22\/22/);
+  assert.ok(html.indexOf('id="tests"') > html.indexOf('id="actionToolbar"'));
+  assert.ok(html.indexOf('id="tests"') < html.indexOf('id="guidedControls"'));
 });

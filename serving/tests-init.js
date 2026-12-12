@@ -1,6 +1,16 @@
 const APP_INTEGRITY_COLIBRI_FIXTURE = Object.freeze(sweepClone(readColibri()));
 const APP_INTEGRITY_AFM_FIXTURE = Object.freeze(sweepClone(readAFM()));
 
+function verifyIntegrityScenario(c) {
+  const result = runSimulationConfig({ ...c, prompt: 8, output: 2 });
+  const artifact = createScenarioArtifact(result.c, result);
+  const verified = parseScenarioArtifactReplay(JSON.stringify(artifact));
+  const expected = globalThis.__ARTIFACT_V5_INSTALLED__ ? 'moe-ssd-sim/v5' : 'moe-ssd-sim/v4';
+  return artifact.schemaVersion === expected && artifact.sweep === null &&
+    verified.replayResult.runId === artifact.runId &&
+    bottleneckInsightsMatch(artifact.insight, createBottleneckInsight(verified.replayResult));
+}
+
 function tests() {
   const log = [], t = (n, f) => { try { log.push((f() ? 'PASS ' : 'FAIL ') + n); } catch (e) { log.push(`ERROR ${n} ${e.message}`); } };
   const c = { ...sweepClone(APP_INTEGRITY_COLIBRI_FIXTURE), placement: 'manual', layers: 75, experts: 256, active: 8 };
@@ -80,13 +90,19 @@ function tests() {
     const insight = createBottleneckInsight(simulateColibri({ ...c, prompt: 8, output: 4 }));
     return insight.phases.length === 4 && insight.phases.every(phase => phase.resources.length === 4 && phase.resources.every(resource => Number.isInteger(resource.score) && resource.score >= 0 && resource.score <= 100));
   });
-  t('Scenario V4 persists reproducible Advisor insight', () => {
-    const result = runSimulationConfig({ ...c, prompt: 8, output: 2 });
-    const artifact = createScenarioArtifact(result.c, result);
-    return artifact.schemaVersion === 'moe-ssd-sim/v4' && artifact.sweep === null && bottleneckInsightsMatch(artifact.insight, createBottleneckInsight(result));
-  });
+  t('Scenario replay preserves Advisor insight', () => verifyIntegrityScenario(c));
   t('1.5 TPS at 1× = 666.7ms', () => Math.abs(delay(1000 / 1.5, 1) - 666.6667) < 0.01);
-  $('tests').textContent = log.join(String.fromCharCode(10)) + String.fromCharCode(10, 10) + `${log.filter(x => x.startsWith('PASS')).length}/${log.length} passed`;
+  const passed = log.filter(line => line.startsWith('PASS')).length;
+  const area = $('integrityResults');
+  const menu = $('test').closest?.('.toolbarOverflow');
+  if (menu) menu.open = false;
+  area.hidden = false;
+  area.open = true;
+  $('integritySummary').textContent = `앱 무결성 테스트 · ${passed}/${log.length} 통과`;
+  $('tests').textContent = log.join('\n') + `\n\n${passed}/${log.length} passed`;
+  $('tests').scrollTop = 0;
+  $('integritySummary').focus?.({ preventScroll: true });
+  area.scrollIntoView?.({ block: 'center' });
 }
 
 function syncModeControls(applyPreset = false) {
@@ -176,6 +192,7 @@ function importLabScenario(search) {
   const proposed = {...readColibri(), ...values, kvKB:values.kv, arch:'unified', conc:1, pinned:0, page:0};
   if (fields.some(k=>!params.get(k)?.trim() || params.getAll(k).length!==1) ||
       !validateSimulationConfig(proposed).valid) {
+    $('warn').hidden = false;
     $('warn').textContent = 'Inference Lab 설정이 유효하지 않아 기본 설정을 유지합니다.';
     return;
   }

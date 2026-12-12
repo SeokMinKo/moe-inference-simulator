@@ -147,6 +147,7 @@ function simulateBigMoeEdge(config) {
     token.prefetchGB = 0;
     token.hit = tokenAccesses > 0 ? token.cacheHits / tokenAccesses : 0;
     token.computeOnlyMs = token.timing.attentionMs + token.timing.expertKernelMs + token.timing.managementMs + token.timing.loopOverheadMs;
+    token.storageServiceMs = token.timing.storageBandwidthMs + token.timing.storageCommandMs;
     token.storageQueueMs = 0;
     token.swapServiceMs = 0;
     token.swapInGB = 0;
@@ -168,7 +169,8 @@ function simulateBigMoeEdge(config) {
   const totalDecodeMs = tokens.reduce((sum, token) => sum + token.timing.wallMs, 0);
   const totalHits = tokens.reduce((sum, token) => sum + token.cacheHits, 0);
   const totalMisses = tokens.reduce((sum, token) => sum + token.cacheMisses, 0);
-  const avg = tokens.length ? totalDecodeMs / tokens.length : 0;
+  const intervals = tokens.length > 1 ? tokens.slice(1) : tokens;
+  const avg = intervals.reduce((sum, token) => sum + token.tpot, 0) / intervals.length;
   const prefillMs = config.prompt > 0 ? config.prompt / config.runtime.prefillTPS * 1000 : 0;
   const decodeStorageGB = tokens.reduce((sum, token) => sum + token.ssdGB, 0);
   const averageStorageGB = tokens.length ? decodeStorageGB / tokens.length : 0;
@@ -194,7 +196,7 @@ function simulateBigMoeEdge(config) {
     tokens,
     avg,
     tps: avg > 0 ? 1000 / avg : 0,
-    agg: avg > 0 ? 1000 / avg : 0,
+    agg: prefillMs + totalDecodeMs > 0 ? 1000 * tokens.length / (prefillMs + totalDecodeMs) : 0,
     ttft: prefillMs + (tokens[0] ? tokens[0].timing.wallMs : 0),
     prefill: prefillMs,
     prefillBreakdown: { computeMs: prefillMs, storageMs: 0, transferMs: 0, dramMs: 0, storageGB: 0, transferGB: 0 },

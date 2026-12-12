@@ -111,7 +111,7 @@ function simulateAFM(c = readAFM()) {
       break;
     }
 
-    const kvTouchGB = (state.kvUncompressedGB + state.kvCompressedOriginalGB) * c.mem.kvTouchFraction;
+    const kvTouchGB = touch.kvReadGB;
     const ssdLandingWriteGB = readGB;
     const swapTrafficGB = touch.swapInGB + pressure.swapOutGB;
     const dramTrafficGB = d.activeGB + c.commonGB + kvTouchGB + ssdLandingWriteGB + swapTrafficGB + touch.compressionTrafficGB + pressure.compressionTrafficGB;
@@ -191,8 +191,8 @@ function simulateAFM(c = readAFM()) {
   const observed = decodeStorageGB / Math.max(EPS, decodeStorageElapsedMs / 1000);
   const boundaryTokens = tokens.filter(x => x.boundary);
   const boundaryTPOT = boundaryTokens.length ? boundaryTokens.reduce((a, x) => a + x.tpot, 0) / boundaryTokens.length : steady;
-  const sorted = [...tokens].sort((a, b) => a.tpot - b.tpot);
-  const p95 = sorted[Math.min(tokens.length - 1, Math.ceil(tokens.length * 0.95) - 1)].tpot;
+  const sorted = tokens.slice(1).sort((a, b) => a.tpot - b.tpot);
+  const p95 = sorted.length ? sorted[Math.ceil(sorted.length * 0.95) - 1].tpot : null;
   const ttft = predecodeReadyMs + tokens[0].tpot;
   return {
     mode: 'afm3', c, d, tokens, switches, state, prefillStorageEvents,
