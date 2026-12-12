@@ -10,7 +10,10 @@
     scaleMetric: { tps: 'Decode · tok/s', tpot: 'TPOT · ms' },
     profile: {
       ...Object.fromEntries(
-        Object.entries(Lab.profiles).map(([k, [p, o]]) => [k, k + ' · ' + p + ' → ' + o]),
+        Object.entries(Lab.profiles).map(([k, [p, o]]) => [
+          k,
+          k + ' · ' + p.toLocaleString('en-US') + ' → ' + o.toLocaleString('en-US'),
+        ]),
       ),
       Custom: 'Custom',
     },
@@ -123,21 +126,22 @@
   }
 
   function workloads(v) {
-    const grid = Object.entries(Lab.profiles)
-      .slice(0, 4)
-      .map(([key, [prompt, output]]) => {
-        const params = { ...v, prompt, output };
-        try {
-          return { key, prompt, output, r: Lab.diagnose(params) };
-        } catch (error) {
-          if (!(error instanceof RangeError)) throw error;
-          return { key, prompt, output, error: error.message };
-        }
-      });
+    const longer = group === 'liso';
+    const keys = longer ? ['LISO', 'LISO 8K', 'LISO 128K', 'LISO 256K'] : ['SISO', 'SILO', 'LISO', 'LILO'];
+    const grid = keys.map((key) => {
+      const [prompt, output] = Lab.profiles[key];
+      const params = { ...v, prompt, output };
+      try {
+        return { key, prompt, output, r: Lab.diagnose(params) };
+      } catch (error) {
+        if (!(error instanceof RangeError)) throw error;
+        return { key, prompt, output, error: error.message };
+      }
+    });
     const valid = grid.filter((row) => row.r).map((row) => row.r);
     const cards = grid
       .map(({ key, prompt, output, r, error }) => {
-        const meta = `<button data-profile="${key}" aria-pressed="${Lab.profileFor(v) === key}">${key} ↗</button>`;
+        const meta = `<button data-profile="${key}" aria-pressed="${Lab.profileFor(v) === key}">${longer ? '적용' : key} ↗</button>`;
         if (!r) return panel(key, meta, info(error));
         return panel(
           `${key} · ${num(prompt)} → ${num(output)}`,
@@ -158,21 +162,25 @@
                 num(r.total, 2),
                 num(r.ttft == null ? null : r.ttft * 1000),
                 num(r.decode.tps),
+                num(r.itl?.p95, 4),
                 num(r.elapsed, 3),
                 num(r.ssdGB, 3),
               ],
               key === Lab.profileFor(v) ? 'selected' : '',
             )
-          : tr([key, ...Array(7).fill('—')]),
+          : tr([key, ...Array(8).fill('—')]),
       )
       .join('');
     return (
       panel(
         'Workload comparison',
         select('pressure', v.pressure),
-        info(
-          `${link('https://github.com/HuzhouNLP/RooflineDiag', 'RooflineDiag')} · 입력과 출력은 각각 128 또는 4,096토큰입니다. 동일한 축과 Batch ${v.batch}에서 비교합니다. ${v.mode === 'e2e' ? 'TTFT는 첫 출력 토큰까지의 시간이며 Cold start의 초기 적재를 포함합니다.' : 'Benchmark는 단계별 독립 실험으로 E2E와 요청당 SSD 합계를 산출하지 않습니다.'}`,
-        ),
+        `<div class="segment group">
+          <button data-group="paper" aria-pressed="${!longer}">RooflineDiag</button>
+          <button data-group="liso" aria-pressed="${longer}">LISO · 4K → 256K</button></div>` +
+          info(
+            `${longer ? '출력을 128토큰으로 고정하고 4K·8K·128K·256K 입력을 비교합니다. 1K는 1,024토큰입니다.' : link('https://github.com/HuzhouNLP/RooflineDiag', 'RooflineDiag') + ' · 입력과 출력은 각각 128 또는 4,096토큰입니다.'} 동일한 축과 Batch ${v.batch}에서 비교합니다. ${v.mode === 'e2e' ? 'TTFT는 첫 출력 토큰까지의 시간이며 Cold start의 초기 적재를 포함합니다.' : 'Benchmark는 단계별 독립 실험으로 E2E와 요청당 SSD 합계를 산출하지 않습니다.'}`,
+          ),
       ) +
       `<div class="plots gridMaps">${cards}</div>` +
       panel(
@@ -186,6 +194,7 @@
             'Peak · GB',
             'TTFT · ms',
             'Decode tok/s',
+            'ITL P95 · ms',
             'E2E · s',
             'SSD · GB',
           ],
@@ -209,6 +218,8 @@
               'Max queue · ms',
               'Mean TTFT · ms',
               'Mean TPOT · ms',
+              'ITL P95 · ms',
+              'ITL P99 · ms',
               'Output tok/s',
             ],
             tr([
@@ -218,6 +229,8 @@
               num(s.maxQueue * 1000),
               num(s.meanTTFT * 1000),
               num(s.meanTPOT === null ? null : s.meanTPOT * 1000),
+              num(s.itl?.p95, 3),
+              num(s.itl?.p99, 3),
               num(s.tps),
             ]),
           );
@@ -301,7 +314,7 @@
     const metrics = `<div class="metrics">
       ${metric(dot('prefill') + 'Prefill', num(p.tps, 1), 'tok/s', status(p))}
       ${metric(dot('decode') + 'Decode', num(d.tps), 'tok/s', status(d))}
-      ${metric('Time per output token', d.tps ? num((1000 * v.batch) / d.tps) : '—', 'ms', 'Per request')}
+      ${metric(r.connected ? 'ITL · Mean' : 'Time per output token', d.tps ? num((1000 * v.batch) / d.tps, 3) : '—', 'ms', r.connected ? 'TPOT · Per request' : 'Per request')}
       ${metric('Memory demand', num(r.total, 1), 'GB', bar(r.total / v.memory))}</div>`;
     const why = !r.feasible
       ? '공통 가중치, KV, 작업 공간과 expert 하나를 담을 수 없습니다. 메모리를 늘리거나 배치와 컨텍스트를 줄이세요.'
@@ -364,8 +377,15 @@
       )}</details>`;
     return (
       metrics +
+      Signals.diagram(v, r, phase, paused) +
       (why ? `<div class="panel warn">${why}</div>` : '') +
       (r.connected ? timeline(v, r) : '') +
+      Signals.trace(r, zoom) +
+      (v.prompt >= 131072
+        ? info(
+            '장문 추정에는 단계별 KV 전송과 메모리 예약을 포함합니다. Attention score와 softmax의 추가 연산, 커널 오버헤드는 제외하므로 실제 Prefill 시간이 더 길 수 있습니다.',
+          )
+        : '') +
       plots +
       compare +
       details
@@ -536,6 +556,16 @@
     );
   }
   const params = new URLSearchParams(location.search);
+  let phase = params.get('phase') === 'prefill' ? 'prefill' : 'decode';
+  let paused = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let zoom = false;
+  let group =
+    params.get('group') === 'liso' ||
+    (!params.has('group') &&
+      ['8192', '131072', '262144'].includes(params.get('prompt')) &&
+      Number(params.get('output') || 128) === 128)
+      ? 'liso'
+      : 'paper';
   let view = ['storage', 'bench', 'scaling', 'workloads'].includes(params.get('view'))
     ? params.get('view')
     : 'overview';
@@ -619,6 +649,7 @@
             : view === 'storage'
               ? storage(v, r)
               : overview(v, r);
+    if (view === 'overview') Signals.bind(r);
     if (view !== 'bench' && v.mode === 'benchmark' && fit < 2)
       main.insertAdjacentHTML(
         'beforeend',
@@ -641,10 +672,11 @@
         ),
       );
     if (location.protocol.startsWith('http'))
-      history.replaceState(null, '', '?' + new URLSearchParams({ ...v, view, scaleMetric }));
+      history.replaceState(null, '', '?' + new URLSearchParams({ ...v, view, scaleMetric, phase, group }));
   }
   fill({
     ...(params.get('mode') === 'benchmark' || (!params.has('mode') && params.has('depth')) ? defaults : home),
+    ...(Object.hasOwn(systems, params.get('system')) ? systems[params.get('system')] : {}),
     ...Object.fromEntries(
       Object.keys(defaults)
         .filter((k) => params.has(k))
@@ -659,6 +691,14 @@
       else [by('prompt').value, by('output').value] = Lab.profiles[by('profile').value];
     }
     if (['prompt', 'output'].includes(e.target.id)) manual = false;
+    if (['prompt', 'output', 'profile', 'mode'].includes(e.target.id)) {
+      group = Lab.profileFor({
+        prompt: Number(by('prompt').value),
+        output: Number(by('output').value),
+      }).startsWith('LISO ')
+        ? 'liso'
+        : 'paper';
+    }
     if (e.target.id === 'mode') {
       manual = false;
       const prev = e.target.value === 'benchmark' ? 'e2e' : 'benchmark';
@@ -687,6 +727,20 @@
   document.addEventListener('click', (e) => {
     const b = e.target.closest('button');
     if (!b) return;
+    if (b.dataset.phase || b.dataset.group || b.id === 'motion' || b.id === 'zoom') {
+      if (b.dataset.phase) phase = b.dataset.phase;
+      if (b.dataset.group) group = b.dataset.group;
+      if (b.id === 'motion') paused = !paused;
+      if (b.id === 'zoom') zoom = !zoom;
+      render();
+      const next = b.id
+        ? by(b.id)
+        : main.querySelector(
+            b.dataset.phase ? '[data-phase="' + phase + '"]' : '[data-group="' + group + '"]',
+          );
+      next?.focus({ preventScroll: true });
+      return;
+    }
     if (b.id === 'plan') {
       const url = URL.createObjectURL(new Blob([Bench.planCSV()], { type: 'text/csv;charset=utf-8' }));
       const anchor = document.createElement('a');
@@ -718,6 +772,9 @@
     manual = false;
     savedModes.clear();
     scaleMetric = 'tps';
+    group = 'paper';
+    phase = 'decode';
+    zoom = false;
     fill(home);
     render();
   };

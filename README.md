@@ -21,6 +21,14 @@ python3 -m http.server 8000 --bind 127.0.0.1
 |[serving/](serving/README.md)|Colibri, AFM 3, BigMoEEdge의 이벤트 재생과 캐시 정책. Worker는 HTTP에서 실행하세요.|
 |[roofline-lab/](roofline-lab/README.md)|기존 하드웨어 부품 비교, 단계별 sweep, SVG 내보내기.|
 
+### 장문 LISO와 병목 분석
+
+1. **Workloads → LISO · 4K → 256K**에서 4K, 8K, 128K, 256K 입력과 128토큰 출력을 같은 축에서 비교합니다. 원하는 카드에서 적용을 누릅니다.
+2. **Overview → System flow**에서 Prefill과 Decode를 전환합니다. SSD, DRAM, Compute의 시간 비율과 이동 방향을 확인합니다. 비율은 70% 이상 빨강, 30% 이상 70% 미만 노랑, 0% 초과 30% 미만 파랑, 미사용 회색입니다. 각 자원은 시간상 겹칠 수 있습니다.
+3. **Inter-token latency**에서 토큰 간격과 P50·P95·P99를 확인합니다. CSV에는 127개 간격과 누적 시각이 들어갑니다. Batch의 연속 배칭 표에는 여러 요청의 간격을 합친 P95와 P99를 표시합니다.
+
+[장문 입력, ITL, 블록도 계산 근거](docs/unification/flow.md) · [로컬 서버에서 16 GB, 256K 예시 열기](http://127.0.0.1:8000/?mode=e2e&system=edge&prompt=262144&output=128)
+
 ### 결과 해석
 
 기본값은 Strix Halo 128 GB와 Qwen4-35B-A3B UD-Q4_K_XL, End-to-End, LISO(4,096 → 128), Warm start, Batch 1입니다. Prefill에서 첫 출력 토큰을 만들고 127회 Decode합니다. Copy link로 조건을 공유할 수 있습니다. 메모리를 16 GB로 바꾸면 SSD 대기가 처리량에 미치는 영향을 비교할 수 있습니다.

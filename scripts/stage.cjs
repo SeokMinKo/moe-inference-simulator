@@ -12,6 +12,7 @@ for (const name of [
   'dashboard.css',
   'dashboard.js',
   'charts.js',
+  'flow.js',
   'diagnosis.js',
   'benchmarks.js',
   'model.js',

@@ -149,6 +149,9 @@ const Lab = (() => {
     SILO: [128, 4096],
     LISO: [4096, 128],
     LILO: [4096, 4096],
+    'LISO 8K': [8192, 128],
+    'LISO 128K': [131072, 128],
+    'LISO 256K': [262144, 128],
     Agent: [16384, 512],
     Coding: [32768, 4096],
     'Long RAG': [65536, 512],
@@ -304,6 +307,69 @@ const Lab = (() => {
     };
   }
 
+  // One observation per emitted token after the first. When requests decode
+  // together the same interval occurs once for every decoding sequence.
+  function intervals(trace = false) {
+    const frequencies = new Map();
+    const samples = trace ? [] : null;
+    let count = 0,
+      sum = 0;
+    function add(seconds, n = 1) {
+      if (!n) return;
+      const ms = seconds * 1000;
+      if (trace) samples.push(ms);
+      count += n;
+      sum += ms * n;
+      frequencies.set(ms, (frequencies.get(ms) || 0) + n);
+    }
+    function stats() {
+      if (!count) return null;
+      const sorted = [...frequencies.keys()].sort((a, b) => a - b);
+      function percentile(p) {
+        let rank = Math.ceil((count * p) / 100);
+        for (const ms of sorted) {
+          rank -= frequencies.get(ms);
+          if (rank <= 0) return ms;
+        }
+      }
+      return {
+        count,
+        mean: sum / count,
+        min: sorted[0],
+        p50: percentile(50),
+        p95: percentile(95),
+        p99: percentile(99),
+        max: sorted.at(-1),
+        samples,
+      };
+    }
+    return { add, stats };
+  }
+
+  // Compute and DRAM can overlap. Their demands are not additive.
+  function flow(v, r, phase) {
+    const p = r[phase];
+    if (!r.feasible || !p?.tps) return null;
+    const load = phase === 'prefill';
+    const seconds = p.tokens / p.tps + (load ? r.startupSec : 0);
+    function resource(time, gb) {
+      const share = Math.min(1, time / seconds);
+      return {
+        time,
+        gb,
+        share,
+        level: share >= 0.7 ? 'high' : share >= 0.3 ? 'medium' : share > 0 ? 'low' : 'idle',
+      };
+    }
+    const f = {
+      seconds,
+      ssd: resource(p.ioMs / 1000 + (load ? r.startupSec : 0), p.ioGB + (load ? r.startupGB : 0)),
+      dram: resource(p.traffic / v.bw, p.traffic),
+      compute: resource(p.work / (1000 * v.peak)),
+    };
+    f.dominant = ['ssd', 'dram', 'compute'].sort((a, b) => f[b].share - f[a].share)[0];
+    return f;
+  }
   function diagnose(v) {
     const { req, geo, path, summarize, allocation } = prepare(v);
     const { start, fresh, steps, connected } = req;
@@ -348,6 +414,7 @@ const Lab = (() => {
     const prefill = { ...summarize(pre, preKV, preSeconds), chunks };
     // Aggregate exact step times, including changes of regime inside the request.
     const dec = path(batch, false);
+    const gaps = intervals(true);
     let kvSum = 0,
       decodeTime = 0;
     if (connected) {
@@ -355,7 +422,9 @@ const Lab = (() => {
         const at = start + fresh + j;
         const bytes = batch * (geo.read(at) + geo.write(at, 1));
         kvSum += bytes;
-        decodeTime += dec.duration(bytes);
+        const dt = dec.duration(bytes);
+        gaps.add(dt);
+        decodeTime += dt;
       }
     } else {
       const mean = start + (steps - 1) / 2;
@@ -389,6 +458,7 @@ const Lab = (() => {
       ttft,
       elapsed,
       ssdGB,
+      itl: timed ? gaps.stats() : null,
       endTPS: timed ? (batch * v.output) / elapsed : null,
     };
   }
@@ -409,6 +479,7 @@ const Lab = (() => {
       segments = new Map();
     let elapsed = allocation.startupSec,
       ssdGB = allocation.startupGB;
+    const gaps = intervals();
     let peakTokens = 0,
       peakActive = 0,
       mixedSteps = 0,
@@ -453,7 +524,9 @@ const Lab = (() => {
       const key = pp ? count : -count;
       if (!segments.has(key)) segments.set(key, path(count, pp > 0));
       const step = segments.get(key);
-      elapsed += step.duration(reads);
+      const dt = step.duration(reads);
+      gaps.add(dt, decodeCount);
+      elapsed += dt;
       ssdGB += step.ioGB;
       prefilled += pp;
       generated += decodeCount;
@@ -477,6 +550,7 @@ const Lab = (() => {
     const mean = (fn) => tracks.reduce((sum, row) => sum + fn(row), 0) / tracks.length;
     return {
       completed: tracks.length,
+      itl: gaps.stats(),
       elapsed,
       ssdGB,
       peakTokens,
@@ -516,6 +590,6 @@ const Lab = (() => {
         };
       });
   }
-  return { locate, diagnose, defaults, models, systems, limits, profiles, profileFor, schedule, sweep };
+  return { locate, diagnose, defaults, models, systems, limits, profiles, profileFor, schedule, sweep, flow };
 })();
 if (typeof module !== 'undefined') module.exports = Lab;

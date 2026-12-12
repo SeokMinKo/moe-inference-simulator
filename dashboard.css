@@ -665,3 +665,528 @@ footer {
     justify-content: start;
   }
 }
+
+/* Hardware paths and interval trace */
+:root {
+  --side: #111216;
+  --panel: #16171c;
+  --line: #2c2d35;
+  --high: #ff8886;
+  --medium: #f7c769;
+  --low: #78b6ff;
+}
+.component[data-level='neutral'],
+.wire[data-level='neutral'] {
+  --tone: #aca9fa;
+}
+[data-level='high'] {
+  --tone: var(--high);
+}
+[data-level='medium'] {
+  --tone: var(--medium);
+}
+[data-level='low'] {
+  --tone: var(--low);
+}
+[data-level='idle'] {
+  --tone: #969bab;
+}
+.glyph {
+  width: 17px;
+  height: 17px;
+  stroke: currentColor;
+  stroke-width: 1.65;
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex-shrink: 0;
+}
+.flow-title h2,
+.flow-tools,
+.segment,
+.flow-key,
+.flow-meta,
+.trace-foot,
+.component-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.flow-title h2 .glyph {
+  color: var(--accent);
+  width: 18px;
+  height: 18px;
+}
+.flow-title h2 small {
+  font-weight: 400;
+}
+.segment {
+  display: inline-flex;
+  gap: 2px;
+  background: #101115;
+  border: 1px solid var(--line);
+  padding: 2px;
+  border-radius: 8px;
+}
+.group {
+  margin: 12px 0 0;
+}
+.segment button,
+.flow-tools button {
+  font-size: 12px;
+  min-height: 25px;
+  padding: 3px 11px;
+  color: #b9bbc8;
+  background: transparent;
+}
+.segment button {
+  border: 0;
+}
+.segment button[aria-pressed='true'],
+.flow-tools button[aria-pressed='true'] {
+  color: #fafaff;
+  background: #31333e;
+  box-shadow:
+    0 1px 2px #0003,
+    inset 0 0 0 1px #ffffff0d;
+}
+.segment button:hover,
+.flow-tools button:hover {
+  background: #242530;
+}
+button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+#motion {
+  height: 31px;
+  width: 31px;
+  padding: 0;
+}
+#motion svg {
+  width: 15px;
+}
+.flow-meta,
+.trace-foot {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  color: #b3b6c3;
+  font-size: 12px;
+}
+.flow-meta {
+  margin-top: 9px;
+}
+.bottleneck {
+  font-weight: 550;
+  color: var(--tone);
+}
+.flow-key span::before,
+.bottleneck::before {
+  display: inline-block;
+  content: '';
+  background: var(--tone);
+  border-radius: 50%;
+  width: 7px;
+  height: 7px;
+  vertical-align: 1px;
+  margin-right: 7px;
+}
+.circuit {
+  display: grid;
+  align-items: stretch;
+  grid-template-columns: minmax(0, 1fr) clamp(32px, 5vw, 94px) minmax(0, 1fr) clamp(32px, 5vw, 94px) minmax(
+      0,
+      1fr
+    );
+  grid-template-rows: auto 40px auto;
+  grid-template-areas: 'runtime dispatch router . output' '. . fetch . emit' 'ssd feed dram transfer compute';
+  margin: 14px -20px 12px;
+  padding: 21px clamp(20px, 2.2vw, 42px);
+  border-block: 1px solid #292b33;
+  background-color: #111217;
+  background-image: radial-gradient(#ffffff12 0.8px, transparent 1px);
+  background-size: 14px 14px;
+}
+.component {
+  background: #1b1c23;
+  border: 1px solid #353641;
+  border-radius: 9px;
+  padding: 12px 15px;
+  min-width: 0;
+  box-shadow: 0px 2px 6px #0002;
+  display: grid;
+  align-content: start;
+  gap: 2px;
+}
+.component-head {
+  color: #c4c7d4;
+  font-size: 12px;
+  font-weight: 530;
+  gap: 7px;
+  margin-bottom: 5px;
+}
+.component-head b,
+.component-head .glyph {
+  color: var(--tone);
+}
+.component-head b {
+  margin-left: auto;
+  font-weight: 600;
+  font-size: 13px;
+}
+.component strong {
+  font-size: 16px;
+  letter-spacing: -0.35px;
+  font-weight: 550;
+  line-height: 1.4;
+}
+.component small {
+  font-size: 12px;
+  color: #aaadbc;
+}
+.component:not([data-level='neutral']) {
+  border-color: color-mix(in srgb, var(--tone) 36%, #282a33);
+  background: linear-gradient(100deg, color-mix(in srgb, var(--tone) 6%, #17181e), #191a20);
+}
+.loadbar {
+  height: 3px;
+  border-radius: 4px;
+  overflow: hidden;
+  background: #343641;
+  margin: 10px 0 2px;
+}
+.loadbar i {
+  display: block;
+  height: 100%;
+  background: var(--tone);
+  border-radius: 4px;
+}
+.runtime {
+  grid-area: runtime;
+}
+.router {
+  grid-area: router;
+}
+.component.output {
+  grid-area: output;
+}
+.ssd {
+  grid-area: ssd;
+}
+.dram {
+  grid-area: dram;
+}
+.compute {
+  grid-area: compute;
+}
+.dispatch {
+  grid-area: dispatch;
+}
+.fetch {
+  grid-area: fetch;
+}
+.feed {
+  grid-area: feed;
+}
+.transfer {
+  grid-area: transfer;
+}
+.emit {
+  grid-area: emit;
+}
+.wire {
+  align-self: center;
+  position: relative;
+  height: 1px;
+  background: color-mix(in srgb, var(--tone) 66%, transparent);
+  color: var(--tone);
+}
+.wire::after,
+.transfer::before {
+  content: '';
+  position: absolute;
+  border-right: 1.6px solid;
+  border-top: 1.6px solid;
+  transform: rotate(45deg);
+  width: 6px;
+  height: 6px;
+  right: 3px;
+  top: -3px;
+}
+.transfer::before {
+  left: 3px;
+  transform: rotate(225deg);
+}
+.wire:not(.active) {
+  opacity: 0.28;
+  background: repeating-linear-gradient(to right, currentColor 0 4px, transparent 4px 8px);
+}
+.wire.active i {
+  position: absolute;
+  width: 5px;
+  height: 5px;
+  border-radius: 100%;
+  background: currentColor;
+  left: 0;
+  top: -2px;
+  animation: packet-x 1.85s linear infinite;
+  box-shadow: 0 0 8px currentColor;
+}
+.wire.transfer i {
+  animation-direction: alternate;
+}
+.wire.fetch,
+.wire.emit {
+  justify-self: center;
+  width: 1px;
+  height: 100%;
+}
+.wire.fetch::after,
+.wire.emit::after {
+  top: auto;
+  bottom: 3px;
+  right: -3px;
+  transform: rotate(135deg);
+}
+.wire.fetch i,
+.wire.emit i {
+  animation-name: packet-y;
+  left: -2px;
+}
+.wire.emit {
+  transform: rotate(180deg);
+}
+.wire.feed i {
+  animation-delay: -0.55s;
+}
+.paused .wire.active i {
+  animation-play-state: paused;
+}
+@keyframes packet-x {
+  0% {
+    left: 0;
+    opacity: 0;
+  }
+  15%,
+  80% {
+    opacity: 1;
+  }
+  100% {
+    left: calc(100% - 5px);
+    opacity: 0;
+  }
+}
+@keyframes packet-y {
+  0% {
+    top: 0;
+    opacity: 0;
+  }
+  15%,
+  80% {
+    opacity: 1;
+  }
+  100% {
+    top: calc(100% - 5px);
+    opacity: 0;
+  }
+}
+.flow-key {
+  font-size: 11.5px;
+  color: #b6b9c7;
+  gap: 8px 18px;
+  flex-wrap: wrap;
+}
+.flow-key details {
+  flex: 1;
+  min-width: 125px;
+}
+.flow-key summary {
+  text-align: right;
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 12px;
+  color: #c3c5d1;
+  font-weight: 400;
+}
+.flow-key details[open] {
+  min-width: 100%;
+  line-height: 1.75;
+  font-size: 12px;
+}
+.trace-stats {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  margin: 10px 0 4px;
+  gap: 12px;
+}
+.trace-stats strong {
+  display: block;
+  font-weight: 500;
+  font-size: 17px;
+  letter-spacing: -0.3px;
+}
+.trace-view {
+  display: flex;
+  gap: 12px;
+  margin: 8px 0;
+  align-items: stretch;
+}
+.trace-axis {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  text-align: right;
+  padding: 2px 0;
+}
+.trace-axis small {
+  font-size: 11px;
+}
+.trace-line {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  height: 98px;
+}
+.trace-line svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(transparent 49%, #ffffff11 49% 50%, transparent 50%);
+  border-block: 1px solid var(--line);
+}
+#itl-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-left: 1px dashed #c5c3ff80;
+  pointer-events: none;
+}
+#itl-cursor {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  padding: 0;
+  opacity: 0;
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
+}
+.trace-line:focus-within {
+  outline: 1px solid var(--accent);
+  outline-offset: 2px;
+}
+.trace-foot output {
+  color: #c9c7ff;
+}
+@media (max-width: 1150px) {
+  .circuit {
+    margin-inline: -14px;
+    padding-inline: 15px;
+    grid-template-columns: minmax(0, 1fr) 32px minmax(0, 1fr) 32px minmax(0, 1fr);
+  }
+  .component {
+    padding: 10px;
+  }
+  .component strong {
+    font-size: 14px;
+  }
+  .component small,
+  .component-head {
+    font-size: 11px;
+  }
+  .component-head b {
+    font-size: 12px;
+  }
+  .trace-stats strong {
+    font-size: 14px;
+  }
+}
+@media (max-width: 690px), (min-width: 850px) and (max-width: 930px) {
+  .circuit {
+    grid-template-columns: minmax(0, 1fr) 24px minmax(0, 1fr);
+    grid-template-rows: auto 30px auto 30px auto;
+    grid-template-areas: 'runtime dispatch router' '. . fetch' 'ssd feed dram' '. . transfer' 'output emit compute';
+    padding: 14px 12px;
+  }
+  .wire.emit {
+    width: 100%;
+    height: 1px;
+  }
+  .wire.emit::after {
+    bottom: auto;
+    top: -3px;
+    right: 3px;
+    transform: rotate(45deg);
+  }
+  .wire.emit i {
+    animation-name: packet-x;
+    left: 0;
+    top: -2px;
+  }
+  .wire.transfer {
+    width: 1px;
+    height: 100%;
+    justify-self: center;
+  }
+  .wire.transfer::after {
+    top: auto;
+    bottom: 3px;
+    right: -3px;
+    transform: rotate(135deg);
+  }
+  .wire.transfer::before {
+    top: 3px;
+    left: -3px;
+    transform: rotate(315deg);
+  }
+  .wire.transfer i {
+    animation-name: packet-y;
+    left: -2px;
+  }
+  .trace-stats {
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+  }
+  .flow-key {
+    gap: 6px 12px;
+    font-size: 11px;
+  }
+  .component {
+    padding: 10px 9px;
+  }
+  .component-head {
+    gap: 4px;
+  }
+  .flow-meta {
+    gap: 5px;
+  }
+  .component-head .glyph {
+    width: 14px;
+  }
+  .flow-title h2 {
+    font-size: 14px;
+    gap: 4px;
+  }
+  .segment button,
+  .flow-tools button {
+    font-size: 11px;
+    padding: 3px 7px;
+  }
+  .flow-tools {
+    gap: 4px;
+  }
+  .component small {
+    overflow-wrap: anywhere;
+  }
+}
+@media (max-width: 400px) {
+  .flow-key details {
+    flex-basis: 100%;
+  }
+  .trace-stats strong {
+    font-size: 13px;
+  }
+  .trace-foot {
+    font-size: 11px;
+  }
+}
