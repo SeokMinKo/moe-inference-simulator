@@ -21,6 +21,7 @@
 </head>
 <body>
 <div class="shell">
+<div style="padding:12px 0;font-size:14px;line-height:1.6"><a id="back-lab" href="../index.html" style="color:var(--cyan)">Inference Lab</a> <span id="lab-import"></span></div>
 <header class="topbar">
  <div class="logo"><div class="logo-mark">◈</div><span>ROOFLINE <span style="color:var(--cyan)">LAB</span> <span style="font-weight:450;color:#658096">/ 2.1</span></span></div>
  <div class="topright"><span class="smallpill">● ANALYTICAL MODEL</span><button class="ghost" id="share" title="현재 설정을 URL에 복사">↗ 설정 공유</button><button class="ghost" id="export" title="Roofline 차트를 SVG로 저장">⇩ SVG 저장</button><button class="ghost" id="reset" title="기본 설정으로 초기화">↺</button></div>
@@ -176,6 +177,17 @@ function init(){const grid=$('#mem-grid');['flash','dram','hbf'].forEach((family
  if(Object.hasOwn(minimum,k)&&(!Number.isFinite(v)||v<minimum[k]||v>Number.MAX_SAFE_INTEGER))return;
  state[k]=v});
  state.batch=clamp(state.batch,1,128);state.bwEff=clamp(state.bwEff,10,100);state.computeEff=clamp(state.computeEff,5,100);if(![4,8,16].includes(state.bits))state.bits=4;if(!['independent','same','disjoint'].includes(state.routing))state.routing='independent';if(![128,512,1024,4096,8192].includes(state.promptTokens))state.promptTokens=1024;if(!['decode','prefill'].includes(state.sweepPhase))state.sweepPhase='decode';
+ if(p.has('fromLab')){
+   const link=$('#back-lab');link.href='../?'+new URLSearchParams(p.get('fromLab'));link.textContent='Inference Lab · 원래 실험 복원';
+   for(const [k,key] of [['context','context'],['prompt','promptTokens']]){
+     const value=Number(p.get(key));
+     if(Number.isSafeInteger(value)&&value>0&&value<=1048576){
+       state[key]=value;
+       if(![...$('#'+k).options].some(o=>Number(o.value)===value))$('#'+k).add(new Option(value+' tokens',String(value)));
+     }
+   }
+   $('#lab-import').textContent=' · 메모리 용량·대역폭, TOPS, 배치, 정밀도, 입력·문맥을 적용했습니다. 이 화면은 고유 모델 3종과 효율 100%를 가정합니다.';
+ }
  sync();render();
 }
 function sync(){$('#compute').value=state.compute;$('#baseline').value=state.baseline;$('#batch').value=state.batch;$('#context').value=state.context;$('#prompt').value=state.promptTokens;$('#sweep-phase').value=state.sweepPhase;$('#bw-eff').value=state.bwEff;$('#compute-eff').value=state.computeEff;$('#routing').value=state.routing;$('#bw-override').value=state.bwOverride??'';$('#cap-override').value=state.capOverride??'';$('#peak-override').value=state.peakOverride??'';$$('#precision button').forEach(b=>b.classList.toggle('active',Number(b.dataset.bits)===state.bits));}

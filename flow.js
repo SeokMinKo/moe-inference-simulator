@@ -77,6 +77,7 @@ const Signals = (() => {
     return `<section class="panel trace" id="itl">
  <div class="row flow-title"><h2>${icon('clock')}Inter-token latency <small>ms</small></h2>
  <div class="flow-tools"><button id="zoom" aria-pressed="${zoom}" ${span ? '' : 'disabled'}>${zoom ? '원래 축' : '확대'}</button><button id="itl-download">CSV 저장</button></div></div>
+ <p class="desc">Analytical ITL · 한 요청에서 생성한 토큰 사이의 간격입니다. 반복 실측이나 무작위 지연을 포함하지 않습니다.</p>
  <div class="trace-stats">${stat('Mean', t.mean)}${stat('P50', t.p50)}${stat('P95', t.p95)}${stat('P99', t.p99)}${stat('Max', t.max)}</div>
  <div class="trace-view"><div class="trace-axis"><small>${fmt(hi, digits)}</small><small>${fmt(lo, digits)}</small></div>
  <div class="trace-line">

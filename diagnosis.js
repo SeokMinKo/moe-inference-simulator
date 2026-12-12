@@ -76,6 +76,18 @@ const Lab = (() => {
     edge: { name: 'Mobile · 16 GB', memory: 16, bw: 85, peak: 45 },
     large: { name: 'Unified · 512 GB', memory: 512, bw: 800, peak: 120 },
   };
+  function systemName(v) {
+    const preset = systems[v.system] || v;
+    const family = {edge:'Mobile',large:'Unified',custom:'Custom'}[v.system] || preset.name;
+    const changed = ['memory','bw','peak'].some(k => preset[k] !== v[k]);
+    return family + ' · ' + v.memory + ' GB' + (changed && v.system !== 'custom' ? ' · Custom' : '');
+  }
+  function modelFor(v) {
+    if (v.model !== 'custom') return models[v.model];
+    const {totalB,sharedB,layers,experts,topK,predictor,repick} = v;
+    return {name:'Custom MoE',total:totalB,activeB:sharedB+(totalB-sharedB)*topK/experts,
+      layers, experts, active:topK, note:layers+' layers · '+topK+'/'+experts+' · '+predictor+'M predictor / '+repick+' tok'};
+  }
   const defaults = {
     model: 'qwen',
     system: 'halo',
@@ -100,6 +112,9 @@ const Lab = (() => {
     prefixPct: 75,
     budget: 8192,
     clients: 8,
+    totalB:30, sharedB:2, layers:48, experts:128, topK:8, predictor:300, repick:32, kvKB:192,
+    readKB:0, randomBW:0, hitPct:-1, overlap:0, prefetch:100, pleLocal:0,
+    shockPct:2, shockMs:12, seed:42,
   };
   const limits = {
     batch: [1, 64],
@@ -109,6 +124,10 @@ const Lab = (() => {
     prefixPct: [0, 99],
     budget: [64, 131072],
     clients: [1, 128],
+    totalB:[0.001,10000], sharedB:[0,9999], layers:[1,500], experts:[2,4096], topK:[1,4095],
+    predictor:[0,100000], repick:[1,65536], kvKB:[0.001,1000000],
+    readKB:[0,1048576], randomBW:[0,1000], hitPct:[-1,100], overlap:[0,100],
+    prefetch:[0,100], pleLocal:[0,100], shockPct:[0,100], shockMs:[0,1000000], seed:[1,2147483647],
     ssdBW: [0.05, 1000],
     lat: [0, 100000],
     qd: [1, 4096],
@@ -123,7 +142,7 @@ const Lab = (() => {
         !Number.isFinite(v[k]) ||
         v[k] < lo ||
         v[k] > hi ||
-        (['batch', 'prompt', 'depth', 'output', 'qd', 'budget', 'clients'].includes(k) &&
+        (['batch', 'prompt', 'depth', 'output', 'qd', 'budget', 'clients', 'layers', 'experts', 'topK', 'repick', 'seed'].includes(k) &&
           !Number.isInteger(v[k]))
       )
         throw RangeError(k + ' · ' + lo + ' – ' + hi);
@@ -131,8 +150,8 @@ const Lab = (() => {
     for (const [k, values] of Object.entries({
       mode: ['benchmark', 'e2e'],
       cacheMode: ['cold', 'warm', 'prefix', 'turn'],
-      model: Object.keys(models),
-      system: Object.keys(systems),
+      model: [...Object.keys(models), "custom"],
+      system: [...Object.keys(systems), "custom"],
       engine: ['gufo', 'llama', 'raw'],
       bits: [4, 8, 16],
       sharing: [0, 1, 2],
@@ -141,6 +160,9 @@ const Lab = (() => {
     })) {
       if (!values.includes(v[k])) throw RangeError(k + ' 설정을 확인하세요.');
     }
+    if (v.hitPct < 0 && v.hitPct !== -1) throw RangeError('Hit · -1 (자동) 또는 0–100%');
+    if (v.model === 'custom' && (v.sharedB >= v.totalB || v.topK >= v.experts))
+      throw RangeError('공통 파라미터는 전체보다 작고 Top-K는 Expert 수보다 작아야 합니다.');
     if (request(v).length > 1048576) throw RangeError('컨텍스트 범위를 초과했습니다.');
   }
 
@@ -184,6 +206,10 @@ const Lab = (() => {
         kvDim: dim,
         kvFormat: v.kvFormat,
       }).effectiveKB / 1e6;
+    if (v.model === 'custom') {
+      const perToken = v.kvKB * ({fp16:1,int8:0.5,int4:0.25})[v.kvFormat] / 1e6;
+      return {size:n=>n*perToken,read:n=>n*perToken,write:(_,n)=>n*perToken};
+    }
     const [global, local, index, cap] = {
       qwen: [unit(10, 2, 256), 0, unit(10, 1, 64), 2048],
       ink: [unit(11, 8, 128), unit(55, 16, 128), 0, Infinity],
@@ -203,15 +229,16 @@ const Lab = (() => {
     validate(v);
     const req = request(v),
       geo = geometry(v);
-    const m = models[v.model],
+    const m = modelFor(v),
       q = v.model === 'qwen',
       batch = v.batch;
     const artifact = q && v.bits !== 16;
     const table = q ? { 4: 11.5, 8: 21.8, 16: 41 }[v.bits] : 0;
-    const weights = artifact ? (v.bits === 4 ? 36.2 : 62.3) : (m.total * v.bits) / 8 + table;
+    const predGB = v.model === 'custom' ? v.predictor * v.bits / 8000 : 0;
+    const weights = predGB + (artifact ? (v.bits === 4 ? 36.2 : 62.3) : (m.total * v.bits) / 8 + table);
     // Infer a bank + common trunk from full and single-token traffic. Do not stream the entire PLE.
     const activeGB = artifact ? (v.bits === 4 ? 3.14 : 4.3) : (m.activeB * v.bits) / 8;
-    const bank = (weights - table - activeGB) / (1 - m.active / m.experts);
+    const bank = (weights - table - predGB - activeGB) / (1 - m.active / m.experts);
     const trunk = weights - table - bank;
     const repeat = v.model === 'glm' ? 1 + 28 / 78 : 1;
     const state = q ? (30 * 32 * 128 * 128 * 4) / 1e9 : 0; // FP32 Gated DeltaNet recurrent state
@@ -221,14 +248,17 @@ const Lab = (() => {
     const cache = Math.max(0, Math.min(bank, free));
     const spill = Math.max(0, bank - cache);
     const tableMiss = table ? Math.min(1, Math.max(0, total - v.memory) / table) : 0;
-    const feasible = free >= bank / m.experts / m.layers;
+    const windowed = v.model === 'custom' && v.repick > 1 && req.steps > 0;
+    const selectedGB = bank * math.expertUnion({...m, sharing:v.sharing},batch)/m.experts;
+    const minimum = trunk + kv + v.workspace + (windowed ? selectedGB : bank / m.experts / m.layers);
+    const feasible = v.memory + 1e-10 >= minimum;
     const cold = req.connected && v.cacheMode === 'cold' && feasible;
     const startupGB = cold ? trunk + cache + table * (1 - tableMiss) : 0;
     const startup = new Storage({ qd: v.qd, ssdBW: Math.min(v.ssdBW, v.bw), lat: v.lat });
     startup.reserveGB(startupGB, 0, 'resident-load');
     const startupSec = startup.busy / 1000;
     const pressureGB = { weights, kv, total }[v.pressure];
-    function path(tokens, prefill, decoders = 0) {
+    function path(tokens, prefill, decoders = 0, refresh = true) {
       let union = math.expertUnion({ ...m, sharing: prefill ? 1 : v.sharing }, tokens);
       if (prefill && decoders && v.sharing !== 1) {
         // Independent prompt picks fill any slots outside the decode union.
@@ -238,30 +268,42 @@ const Lab = (() => {
       }
       const selected = (bank * union) / m.experts;
       const lookup = q ? (tokens * 2048 * 2) / 1e9 : 0; // One 2048-wide embedding at layer 2
-      const work = 2 * m.activeB * tokens * repeat;
-      const weightTraffic = (trunk + selected) * repeat + lookup;
-      const storage = new Storage({ qd: v.qd, ssdBW: Math.min(v.ssdBW, v.bw), lat: v.lat });
-      if (spill > 1e-10)
-        storage.reserveGB(
-          ((spill * union) / m.experts) * repeat,
-          0,
-          'expert-demand-read',
-          Math.ceil(((m.layers * union * spill) / bank) * repeat),
-        );
-      if (tableMiss > 1e-10) {
-        // Two n-gram orders × eight heads, one uncoalesced 4 KiB page per missed row.
-        const pages = Math.ceil(tokens * 16 * tableMiss);
-        storage.reserveGB((pages * 4096) / 1e9, 0, 'ple-read', pages);
+      const predict = !prefill && refresh && v.model === 'custom';
+      const work = 2 * tokens * (m.activeB * repeat + (predict ? v.predictor / 1000 : 0));
+      const weightTraffic = (trunk - predGB + selected) * repeat + lookup + (predict ? predGB : 0);
+      const storage = new Storage({ qd:v.qd, ssdBW:Math.min(v.randomBW || v.ssdBW,v.ssdBW,v.bw), lat:v.lat });
+      let requests = 0, waves = 0;
+      function reserve(gb, kind, count) {
+        if (!(gb > 1e-12)) return;
+        const n = Math.max(1, count, v.readKB ? Math.ceil(gb * 1e6 / v.readKB) : 0);
+        requests += n;
+        waves += Math.ceil(n/v.qd);
+        storage.reserveGB(gb, 0, kind, n);
       }
-
+      // One cache hit cannot avoid more bytes than the selected set or resident cache.
+      // Expose a locality sensitivity override only for decode, preserving full-residency behavior.
+      const missed = !prefill && v.hitPct >= 0 && spill > 1e-10
+        ? Math.max(selected-cache, selected*(1-v.hitPct/100), 0)
+        : spill * union / m.experts;
+      if (refresh && missed > 1e-10)
+        reserve(missed*repeat, 'expert-demand-read', Math.ceil(m.layers*m.experts*missed/bank*repeat - 1e-10));
+      if (tableMiss > 1e-10) {
+        const pages = Math.ceil(tokens * 16 * tableMiss * (1-v.pleLocal/100));
+        reserve(pages * 4096 / 1e9, 'ple-read', pages);
+      }
       const compute = work / (1000 * v.peak);
-      const duration = (kvGB) => Math.max(compute, (weightTraffic + kvGB) / v.bw) + storage.busy / 1000;
+      const duration = (kvGB) => {
+        const base = Math.max(compute, (weightTraffic + kvGB) / v.bw), io = storage.busy / 1000;
+        // Effective overlap can only hide concurrent service, never exceed either roof.
+        return base + io - Math.min(base,io) * (v.overlap/100) * (v.prefetch/100);
+      };
       return {
         tokens,
         union,
         work,
         weightTraffic,
         duration,
+        requests, waves,
         ioGB: storage.gb,
         ioMs: storage.busy,
         events: storage.events,
@@ -286,7 +328,7 @@ const Lab = (() => {
         tps: feasible ? tokens / seconds : null,
         ioGB,
         ioMs,
-        events,
+        events, requests:segment.requests, waves:segment.waves,
         ...locate(v.peak, v.bw, oi, tops, pressureGB, v.memory),
       };
     }
@@ -308,7 +350,7 @@ const Lab = (() => {
         spill,
         kv,
         total,
-        feasible,
+        feasible, minimum, windowed,
       },
     };
   }
@@ -376,7 +418,7 @@ const Lab = (() => {
     f.dominant = ['ssd', 'dram', 'compute'].sort((a, b) => f[b].share - f[a].share)[0];
     return f;
   }
-  function diagnose(v) {
+  function diagnose(v, trace = true) {
     const { req, geo, path, summarize, allocation } = prepare(v);
     const { start, fresh, steps, connected } = req;
     const batch = v.batch;
@@ -393,7 +435,7 @@ const Lab = (() => {
       weightTraffic: 0,
       ioGB: 0,
       ioMs: 0,
-      events: [],
+      events: [], requests:0, waves:0,
     };
     const fullCount = Math.floor(fresh / width);
     const tail = fresh % width ? path((fresh % width) * batch, true) : null;
@@ -402,7 +444,7 @@ const Lab = (() => {
       [tail, 1],
     ]) {
       if (!part || !count) continue;
-      for (const k of ['work', 'weightTraffic', 'ioGB', 'ioMs']) pre[k] += count * part[k];
+      for (const k of ['work', 'weightTraffic', 'ioGB', 'ioMs','requests','waves']) pre[k] += count * part[k];
       for (const ev of part.events) {
         const entry = pre.events.find((e) => e.kind === ev.kind);
         if (entry) entry.gb += count * ev.gb;
@@ -420,7 +462,15 @@ const Lab = (() => {
     }
     const prefill = { ...summarize(pre, preKV, preSeconds), kvReadGB:preRead,kvWriteGB:Math.max(0,preKV-preRead),weightGB:pre.weightTraffic,chunks };
     // Aggregate exact step times, including changes of regime inside the request.
-    const dec = path(batch, false);
+    const refresh = path(batch, false);
+    const reuse = allocation.windowed ? path(batch,false,0,false) : refresh;
+    const dec = {...refresh};
+    if (allocation.windowed) {
+      const ratio = Math.ceil(steps/v.repick) / steps;
+      for (const k of ['work','weightTraffic','ioGB','ioMs','requests','waves'])
+        dec[k] = ratio * refresh[k] + (1-ratio) * reuse[k];
+      dec.events = refresh.events.map(e=>({...e,gb:e.gb*ratio,service:e.service*ratio,end:e.end*ratio}));
+    }
     const gaps = intervals(true);
     let decRead=0,kvSum = 0,
       decodeTime = 0;
@@ -433,8 +483,8 @@ const Lab = (() => {
       const bytes = read + batch * geo.write(at, 1);
       decRead += read;
       kvSum += bytes;
-      const dt = dec.duration(bytes);
-      if (connected) gaps.add(dt);
+      const dt = (allocation.windowed && j%v.repick ? reuse : refresh).duration(bytes);
+      if (connected && trace) gaps.add(dt);
       decodeTime += dt;
     }
     const decode = steps
@@ -467,7 +517,7 @@ const Lab = (() => {
       ttft,
       elapsed,
       ssdGB,
-      itl: timed ? gaps.stats() : null,
+      itl: timed && trace ? gaps.stats() : null,
       endTPS: timed ? (batch * v.output) / elapsed : null,
     };
   }
@@ -478,6 +528,8 @@ const Lab = (() => {
     if (v.mode !== 'e2e') throw RangeError('Continuous batching은 End-to-End에서 지원합니다.');
     const slots = Math.min(v.clients, v.batch);
     const { req, geo, allocation, path } = prepare({ ...v, batch: slots });
+    if (v.model === 'custom' && (v.predictor || v.repick>1))
+      return {tps:null,reason:'고정 배치에서만 윈도별 재선택을 계산합니다. 연속 배칭은 Predictor 0, Repick 1에서 지원합니다.'};
     if (!allocation.feasible)
       return { tps: null, reason: '활성 슬롯의 KV와 공통 가중치가 메모리를 초과합니다.' };
     // Bound interactive work, including worst case of a tightly packed decode loop.
@@ -578,7 +630,7 @@ const Lab = (() => {
   }
 
   function sweep(v) {
-    const cap = { edge: 4, halo: 16, spark: 32, large: 64 }[v.system];
+    const cap = { edge: 4, custom: 16, halo: 16, spark: 32, large: 64 }[v.system];
     return [...new Set([...[1, 2, 4, 8, 16, 32, 64].filter((b) => b <= cap), v.batch])]
       .sort((a, b) => a - b)
       .map((batch) => {
@@ -599,6 +651,6 @@ const Lab = (() => {
         };
       });
   }
-  return { locate, diagnose, defaults, models, systems, limits, profiles, profileFor, schedule, sweep, flow };
+  return { locate, systemName, modelFor, request, intervals, diagnose, defaults, models, systems, limits, profiles, profileFor, schedule, sweep, flow };
 })();
 if (typeof module !== 'undefined') module.exports = Lab;

@@ -12,16 +12,16 @@ Open `batch.html` directly in a browser. No build, server, runtime package or ne
 
 ## Batch behavior
 
-Batch means concurrent, equal-length requests that arrive together. Every request produces 1,000 output tokens. This is a fixed synchronous batch; continuous batching and a request queue are not modeled.
+Batch means concurrent, equal-length requests that arrive together. Each request produces N output tokens (2–65,536, default 1,000). This is a fixed synchronous batch; continuous batching and a request queue are not modeled.
 
 | Result | Meaning |
 | --- | --- |
-| Aggregate TPS | Batch × 1,000 / elapsed seconds, including TTFT |
-| Average TPS / request | 1,000 / elapsed seconds, including TTFT |
+| Aggregate TPS | Batch × N / elapsed seconds, including TTFT |
+| Average TPS / request | N / elapsed seconds, including TTFT |
 | TTFT / request | Shared initial delay + serialized predictors + initial expert loading + batched prefill |
-| Mean TPOT / request | Decode and repick time / 999 decode iterations |
-| Aggregate decode-only TPS | Batch × 999 / decode-and-repick seconds |
-| Final KV cache | Batch × (prompt + 999) × KV bytes per token |
+| Mean TPOT / request | Decode and repick time / (N − 1) decode iterations |
+| Aggregate decode-only TPS | Batch × (N − 1) / decode-and-repick seconds |
+| Final KV cache | Batch × (prompt + (N − 1)) × KV bytes per token |
 
 More batch reuse can improve total throughput while each request slows down. Per-token active parameters do not change with batch. KV cache is separate for each request.
 

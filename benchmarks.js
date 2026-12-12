@@ -14,8 +14,8 @@ const Bench = (() => {
   const heldOut = { gufo4: [3510, 57.8], llama4: [1119, 40], gufo8: [2816, 34], llama8: [1013, 26.4] };
   const engines = { gufo: 'Gufo', llama: 'llama.cpp', raw: 'Roofline only' };
   const phases = ['prefill', 'decode'];
-  function predict(v) {
-    const result = lab.diagnose(v);
+  function predict(v, trace = true) {
+    const result = lab.diagnose(v, trace);
     const profile = profiles.find((p) => p.engine === v.engine && p.bits === v.bits);
     const supported =
       v.mode === 'benchmark' &&

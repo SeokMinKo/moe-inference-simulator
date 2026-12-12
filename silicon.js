@@ -130,7 +130,7 @@ function schematic(v,r,p,f,h,stats,format,compact){
  const sx=compact?36:34, sy=14;
  const rx=compact?277:600, ry=compact?462:14;
  const fx=compact?36:952, fy=compact?742:14;
- const region=(key,x,y,contents)=>`<g data-hardware="${key}" transform="translate(${x},${y})">${contents}</g>`;
+ const region=(key,x,y,contents)=>`<g tabindex="0" role="button" aria-label="${key} 상세" data-hardware="${key}" transform="translate(${x},${y})">${contents}</g>`;
  const proc=region('compute',sx,sy,soc(h,v,r,f,fmt));
  const mem=region('dram',rx,ry,ram(h,v,f,fmt));
  const media=region('storage',fx,fy,flash(h,v,flashGB>0,f,fmt));
@@ -175,7 +175,7 @@ function schematic(v,r,p,f,h,stats,format,compact){
   trace('kv','M480 206H457V251H331V264',p.kvReadGB)+
   trace('write','M390 264V259H464V230H480',p.kvWriteGB));
  const label=`${compact?'위에서 아래로':'왼쪽에서 오른쪽으로'} ${h.pkg} 연산부, ${h.mem} 메모리, ${h.media} 저장장치가 있습니다. 저장장치 읽기는 I/O와 DMA를 거쳐 메모리로 들어갑니다.`;
- return `<svg class="floorplan" viewBox="0 0 ${compact?'552 994':'1240 462'}" role="img" aria-label="${label}">
+ return `<svg class="floorplan" viewBox="0 0 ${compact?'552 994':'1240 462'}" role="group" aria-label="${label}">
  ${defs()}${proc}${mem}${residents}${media}${reads}${routes}</svg>`;
 }
 
@@ -183,7 +183,7 @@ const small=matchMedia('(max-width: 760px), (min-width: 850px) and (max-width: 1
 let selected='all',expanded=false;
 function render(v,r,phase,paused,format){
  const {bytes,fmt,duration,percentage,icon}=format;
- const h=hardware[v.system];
+ const h=hardware[v.system] || hardware.large;
  const stage=r.decode.absent?'prefill':phase,p=r[stage],pp=stage==='prefill',f=Lab.flow(v,r,stage);
  const title=`<div class="row flow-title"><h2>${icon('flow')}System architecture</h2>
  <div class="flow-tools"><div class="segment">${['prefill','decode'].map(k=>`<button data-phase="${k}" aria-pressed="${stage===k}" ${r[k].absent?'disabled':''}>${k==='prefill'?'Prefill':'Decode'}</button>`).join('')}</div>
@@ -194,7 +194,7 @@ function render(v,r,phase,paused,format){
  const direct=kind=>p.events.find(e=>e.kind===kind)?.gb||0;
  const stats={flashGB:f.ssd.gb,expert:direct('expert-demand-read'),ple:direct('ple-read'),load:pp?r.startupGB:0};
  const sw=r.connected?'Fixed batch':p.calibrated?Bench.engines[v.engine]:'Roofline';
- const algo={qwen:'GDN + QSA',ink:'SWA + global',m4:'MSA2',mini:'MSA',glm:'MLA (추정)'}[v.model];
+ const algo={qwen:'GDN + QSA',ink:'SWA + global',m4:'MSA2',mini:'MSA',glm:'MLA (추정)'}[v.model] || 'Custom KV';
  const step=pp?(r.startupGB?'Load + Prefill':'Prefill'):'Decode step';
  const labels={ssd:v.system==='edge'?'UFS':'SSD',dram:'DRAM',compute:'Compute'};
  const pipeline=[
@@ -213,12 +213,14 @@ function render(v,r,phase,paused,format){
  ];
  const metric=k=>`<div data-level="${f[k].level}" class="board-meter" data-part="${k}"><div><span>${labels[k]}</span><strong>${duration(f[k].time)}</strong><b>${percentage(f[k].share)}</b></div><span class="meter"><i style="width:${f[k].share*100}%"></i></span></div>`;
  const spec=h.ref?`<a href="${h.ref}" rel="noopener" target="_blank">기준 하드웨어 사양</a>`:'가상 장치 프리셋';
- const modelNote=v.system==='edge'?'모바일은 UFS와 공유 LPDDR을 가정하고 SSD 설정의 대역폭과 지연을 사용합니다.':v.system==='large'?'512 GB 통합 메모리 시스템의 예시 구조입니다.':'패키지와 내부 연결은 기능별로 재구성했습니다.';
+ const modelNote=v.system==='edge'?'모바일은 UFS와 공유 LPDDR을 가정하고 UFS 설정의 대역폭과 지연을 사용합니다.':v.system==='large'?'통합 메모리 시스템의 예시 구조입니다.':'패키지와 내부 연결은 기능별로 재구성했습니다.';
  return top+`
- <div class="flow-meta"><span>${Lab.systems[v.system].name}　/　${step} · ${duration(f.seconds)}</span><span class="bottleneck" data-level="${f[f.dominant].level}">주요 병목 · ${labels[f.dominant]} ${percentage(f[f.dominant].share)}</span></div>
+ <div class="flow-meta"><span>${Lab.systemName(v)}　/　${step} · ${duration(f.seconds)}</span><span class="bottleneck" data-level="${f[f.dominant].level}">시간 비중 · ${labels[f.dominant]} ${percentage(f[f.dominant].share)}</span></div>
  <div class="sw-sequence">${pipeline.map(([label,value,detail])=>`<div><span>${label}</span><strong>${value}</strong><small>${detail}</small></div>`).join('')}</div>
  <div class="die-window">${schematic(v,r,p,f,h,stats,format,small.matches)}</div>
- <div class="bus-filter" role="group" aria-label="추적할 데이터 경로">${items.map(([k,name,val])=>`<button type="button" data-trace="${k}" aria-pressed="${selected===k}" style="--lane:${kinds[k]||'#ccc9ff'}">${k==='all'?'':'<i></i>'}${name}${val?` <b>${val}</b>`:''}</button>`).join('')}</div>
+ <div class="inspect-bar"><span>구성 요소 분석</span>${['compute','dram','ssd'].map(k=>`<button data-inspect="${k}">${labels[k]}</button>`).join('')}<small>그림의 부품을 선택해도 됩니다.</small></div>
+ <div id="inspect-output" aria-live="polite" hidden></div>
+ <div class="bus-filter"  role="group" aria-label="추적할 데이터 경로">${items.map(([k,name,val])=>`<button type="button" data-trace="${k}" aria-pressed="${selected===k}" style="--lane:${kinds[k]||'#ccc9ff'}">${k==='all'?'':'<i></i>'}${name}${val?` <b>${val}</b>`:''}</button>`).join('')}</div>
  <div class="bus-note" aria-live="polite">${items.map(([k,,,desc])=>`<p data-explain="${k}" ${k===selected?'':'hidden'}>${desc}</p>`).join('')}</div>
  <div class="board-meters">${['compute','dram','ssd'].map(metric).join('')}</div>
  <div class="flow-key"><span data-level="high">높음 ≥70%</span><span data-level="medium">중간 30–70% 미만</span><span data-level="low">낮음 &lt;30%</span><span data-level="idle">유휴</span>

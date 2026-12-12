@@ -28,12 +28,12 @@
 </style>
 </head>
 <body><div id="copyStatus" class="copyStatus" role="status" aria-live="polite"></div><div class="wrap">
-<header class="appHeader"><div><div class="eyebrow"><a style="color:inherit" href="../index.html">← Inference Lab</a> · MoE 서빙 시스템 분석</div><h1>MoE SSD Serving Simulator <small>V1.6.2</small><span id="modeBadge" class="modeBadge">Colibri</span></h1>
+<header class="appHeader"><div><div class="eyebrow"><a style="color:inherit" id="backToLab" href="../index.html">Inference Lab</a> · MoE 서빙 시스템 분석</div><h1>MoE SSD Serving Simulator <small>V1.6.2</small><span id="modeBadge" class="modeBadge">Colibri</span></h1>
 <div class="sub">HW·memory policy 변화가 serving throughput과 병목에 미치는 영향을 비교합니다.</div></div><div class="headerActions"><button id="themeToggle" class="themeToggle" type="button" aria-pressed="false" aria-label="밝은 테마로 전환">밝게</button><div class="trustBadge">추정 민감도 · 미검증 알파</div></div></header>
 <div id="warn" class="warn" hidden></div>
 <nav id="guidedWorkflow" class="guidedWorkflow" aria-label="분석 단계"><button class="guideStep" data-guide-step="1" aria-current="step"><span class="stepNumber">1</span><span><b>시나리오 설정</b><small>모델 · 하드웨어 · 워크로드</small></span></button><button class="guideStep" data-guide-step="2"><span class="stepNumber">2</span><span><b>결과와 병목</b><small>전체 TPS · 자원 압력</small></span></button><button class="guideStep" data-guide-step="3"><span class="stepNumber">3</span><span><b>개선 검증</b><small>실행 기반 합성 OAT 비교 (Executed synthetic OAT counterfactual)</small></span></button></nav>
 <section id="actionToolbar" class="actionToolbar" aria-label="시뮬레이션 작업">
-  <div class="toolbarGroup"><button id="run" class="primaryAction">시뮬레이션 실행</button><button id="pause">재생 일시정지</button><button id="openSweep">전체 스윕 실험실</button></div>
+  <div class="toolbarGroup"><button id="run" class="primaryAction">시뮬레이션 실행</button><button id="pause">재생 일시정지</button><button id="finishTrace" disabled>즉시 결과</button><button id="openSweep">전체 스윕 실험실</button></div>
   <div class="toolbarGroup"><button id="test">앱 무결성 테스트</button><button id="exportScenario">JSON 내보내기</button><button id="importScenario">JSON 불러오기</button><button id="setBaseline">기준값 설정</button><input id="importScenarioFile" type="file" accept="application/json" hidden><input id="seed" type="hidden" value="260730"></div>
 </section>
 <details id="integrityResults" class="panel" style="margin-bottom:14px;padding:12px;scroll-margin-top:165px" hidden>
@@ -48,7 +48,7 @@
 <div class="section">워크로드 / 재생</div>
 <div class="f"><label>프롬프트 토큰 수</label><input id="prompt" type="number" value="128" min="0" max="1000000" step="1"></div>
 <div class="f"><label>출력 토큰 수</label><input id="output" type="number" value="64" min="1" max="1024" step="1"></div>
-<div class="f"><label>컨텍스트 토큰 수</label><input id="context" type="number" value="4096" min="1"></div>
+<div class="f"><label>컨텍스트 토큰 수</label><input id="context" type="number" value="4096" min="0"></div>
 <div class="f"><label>동시 시퀀스 수</label><input id="conc" type="number" value="1" min="1"></div>
 <div class="f colibriOnly"><label>콜드 Expert 캐시</label><input id="cold" type="checkbox" checked></div>
 <div class="f"><label>재생 속도</label><select id="speed"><option value="1" selected>1× 실시간</option><option value="2">2×</option><option value="10">10×</option><option value="100">100×</option></select></div>

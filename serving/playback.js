@@ -37,6 +37,7 @@ function startAnim(r) {
   $('progress').style.width = '0';
   $('status').textContent = `TTFT ${ms(r.ttft)} · ${speed() === 1 ? '실시간' : speed() + '×'}`;
   updateTokenIOPlayback(r, 0, { status: 'prefill' });
+  if ($('finishTrace')) $('finishTrace').disabled = !r.tokens.length;
   schedule(begin, r.ttft);
 }
 function begin() { $('token').innerHTML = '<span id="out"></span><span class="cursor"></span>'; setTokenIOPlaybackState('running'); emit(); }
@@ -65,11 +66,26 @@ function emit(force = false) {
     $('status').textContent = nextWaitStatus(next, anim.index);
     schedule(() => emit(), next.tpot);
   } else if (completed) {
+    if ($('finishTrace')) $('finishTrace').disabled = true;
     anim.action = null;
     $('status').textContent = anim.result.oom
       ? `OOM · ${anim.index}/${anim.result.c.output} 토큰에서 중단`
       : `완료 · 유효 처리량 ${fmt(anim.result.tps, 2)} 토큰/s`;
   }
+}
+// Reveal computed tokens immediately. Never simulate a second request or extend a partial OOM trace.
+function finishTrace() {
+  if (!anim.result || anim.index >= anim.parts.length) return;
+  stop();
+  anim.paused = false;
+  anim.action = null;
+  anim.index = anim.parts.length;
+  $('token').textContent = anim.parts.join('');
+  $('progress').style.width = '100%';
+  $('pause').textContent = '재생 일시정지';
+  $('finishTrace').disabled = true;
+  $('status').textContent = (anim.result.oom ? 'OOM · 중단' : '완료') + ' · ' + anim.index + ' 토큰 · 재생 생략';
+  updateTokenIOPlayback(anim.result, anim.index, {status:'completed'});
 }
 function pause() {
   if (!anim.result || anim.index >= anim.parts.length) return;

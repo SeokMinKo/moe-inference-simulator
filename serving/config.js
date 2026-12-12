@@ -352,7 +352,7 @@ function validateSimulationConfig(c) {
   enumValue('arch', c.arch, ['unified', 'discrete']);
   integer('prompt', c.prompt, SIMULATION_LIMITS.prompt.min, SIMULATION_LIMITS.prompt.max);
   integer('output', c.output, SIMULATION_LIMITS.output.min, SIMULATION_LIMITS.output.max);
-  integer('context', c.context, 1, 10_000_000);
+  integer('context', c.context, c.mode === 'colibri' && c.prompt > 0 ? 0 : 1, 10_000_000);
   integer('conc', c.conc, 1, 64);
   integer('seed', c.seed, 0, Number.MAX_SAFE_INTEGER);
   finite('host', c.host, 0.001, 4096);

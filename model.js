@@ -33,7 +33,9 @@ function simulateMoE(v){
  if(v.active>v.experts)throw new Error('Active experts cannot exceed experts per layer.');
  if(v.hit<0||v.hit>100||v.initialHit<0||v.initialHit>100||v.dramUse>100||v.bits<1||v.bits>64)throw new Error('Hits must be 0–100%, utilization >0–100%, and weight bits 1–64.');
  if(![0,1,2].includes(v.sharing))throw new Error('Choose an expert-sharing scenario.');
- const output=1000,repicks=Math.floor((output-1)/v.window),windows=repicks+1;
+ const output=v.output??1000;
+ if(!Number.isSafeInteger(output)||output<2||output>65536)throw new Error('Output must be 2–65,536 tokens.');
+ const repicks=Math.floor((output-1)/v.window),windows=repicks+1;
  const totalB=v.sharedB+v.layers*v.experts*v.expertM/1000;
  const activeB=v.sharedB+v.layers*v.active*v.expertM/1000;
  const batch=v.batch,totalOutput=batch*output;

@@ -2864,3 +2864,12 @@ test('Audit D6 no tail percentile for a one-token AFM request',()=>{
   const r=simulator.simulateAFM(afmConfig({output:1}));
   assert.equal(r.p95,null);
 });
+
+test('Colibri allows no cached KV when prefill supplies context to concurrent requests', () => {
+  const config = colibriConfig({ context: 0, prompt: 16, conc: 2, output: 3, layers: 2 });
+  assert.equal(simulator.validateSimulationConfig(config).valid, true);
+  assert.equal(simulator.validateSimulationConfig({ ...config, prompt: 0 }).valid, false);
+  const result = simulator.simulateServing(config, ['a', 'b'].map(id => ({ id, arrivalMs: 0, output: 3 })));
+  assert.equal(result.completedTokens, 6);
+  assert.ok(result.requests.every(request => Number.isFinite(request.ttftMs)));
+});

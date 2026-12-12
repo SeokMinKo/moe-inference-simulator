@@ -14,6 +14,8 @@ for (const name of [
   'silicon.js',
   'dashboard.css',
   'dashboard.js',
+  'experiments.js',
+  'planner.js',
   'charts.js',
   'flow.js',
   'diagnosis.js',

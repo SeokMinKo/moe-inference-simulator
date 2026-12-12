@@ -170,7 +170,12 @@ $('graphViewMode').onchange = syncGraphView;
 $('graphTab').onchange = syncGraphView;
 $('storageXAxis').onchange = () => { if (lastResult && !lastResult.error) renderStorageIO(lastResult); };
 $('storageYAxis').onchange = () => { if (lastResult && !lastResult.error) renderStorageIO(lastResult); };
-initializeTheme();
+// Respect a saved preference. Start with the Lab palette on a first visit from the dashboard.
+if (typeof location !== 'undefined' && location.search && new URLSearchParams(location.search).has('fromLab')) {
+  initializeTheme({ media: { matches: false } });
+} else {
+  initializeTheme();
+}
 initializeResponsiveChartRedraw();
 initializeResponsiveGraphFilters();
 applySimulationInputLimits();
@@ -189,18 +194,44 @@ function importLabScenario(search) {
   const fields = ['layers','experts','active','esize','resident','host','dramBW','ssdBW',
     'lat','qd','prompt','output','context','kv'];
   const values = Object.fromEntries(fields.map(key=>[key, Number(params.get(key))]));
-  const proposed = {...readColibri(), ...values, kvKB:values.kv, arch:'unified', conc:1, pinned:0, page:0};
+  if (params.has('conc')) fields.push('conc');
+  if (params.has('reserve')) fields.push('reserve');
+  const conc = Number(params.get('conc') ?? 1);
+  const reserve = Number(params.get('reserve') ?? 2);
+  const cold = params.get('cold') !== '0';
+  const incoming = {...values,arch:'unified',conc,pinned:0,page:0,backgroundGB:0,osReservedGB:reserve,
+    minHeadroomGB:0,minDCache:0,placement:'auto',vcache:0};
+  const current = readColibri();
+  const proposed = {...current, ...incoming, kvKB:values.kv, cold,
+    mem:{...current.mem,backgroundGB:0,osReservedGB:reserve,minHeadroomGB:0}};
   if (fields.some(k=>!params.get(k)?.trim() || params.getAll(k).length!==1) ||
       !validateSimulationConfig(proposed).valid) {
     $('warn').hidden = false;
     $('warn').textContent = 'Inference Lab 설정이 유효하지 않아 기본 설정을 유지합니다.';
     return;
   }
-  for (const [key, value] of Object.entries({...values,arch:'unified',conc:1,pinned:0,page:0})) {
+  $('cold').checked = cold;
+  for (const [key, value] of Object.entries(incoming)) {
     $(key).value = String(value);
   }
   markGuidedHardwareCustom();
   markModelPresetCustom();
-  $('presetSummary').textContent = 'Inference Lab에서 가져온 Colibri 설정 · PLE 상주, 평균 KV, 단일 요청. 실행 전 연산 시간과 메모리 정책을 확인하세요.';
+  syncPlacement();
+  const msg = 'Inference Lab · 통합 ' + values.host + ' GB · 동시 ' + conc + '건 · 입력 ' + values.prompt + ' / 출력 ' + values.output +
+    ' · 기존 KV ' + values.context + ' · ' + (cold ? 'Cold' : 'Warm') +
+    ' | Colibri는 PLE 상주, 평균 KV, 독립 요청과 별도 연산·캐시 정책을 사용합니다. 고정 배치 결과와 직접 비교할 수 없습니다.';
+  $('presetSummary').textContent = msg;
+  const notice = document.createElement('p');
+  notice.className='note';
+  notice.textContent=msg;
+  document.querySelector('.appHeader')?.after(notice);
 }
-if (typeof location !== 'undefined' && location.search) importLabScenario(location.search);
+if ($('finishTrace')) $('finishTrace').onclick = finishTrace;
+if (typeof location !== 'undefined' && location.search) {
+  const from = new URLSearchParams(location.search).get('fromLab');
+  if (from && $('backToLab')) {
+    $('backToLab').href = '../?' + new URLSearchParams(from);
+    $('backToLab').textContent = 'Inference Lab · 원래 실험 복원';
+  }
+  importLabScenario(location.search);
+}
