@@ -211,6 +211,18 @@ const url = process.env.LAB_URL || 'http://127.0.0.1:8844/';
       assert.equal(result.config.layers, 40);
       await page.goto(url + 'serving/index.html?layers=16');
       assert.equal(await page.inputValue('#layers'), '75');
+      // The initial result card used to intercept clicks on all four menu actions.
+      await page.click('.toolbarOverflow > summary');
+      for (const id of ['test', 'exportScenario', 'importScenario', 'setBaseline']) {
+        await page.locator('#' + id).click({ trial: true });
+      }
+      await page.click('#test', { timeout: 20000 });
+      await page.waitForSelector('#integrityResults[open]', { timeout: 20000 });
+      assert.match(await page.innerText('#integritySummary'), /22\/22/);
+      assert.equal(await page.getAttribute('#expertModeToggle', 'aria-pressed'), 'false');
+      assert.ok(await page.isVisible('#tests'));
+      assert.equal(await page.locator('.toolbarOverflow[open]').count(), 0);
+      await fits();
       await page.goto(url + 'batch.html');
       assert.equal(await page.innerText('#lab-tps'), '18.26');
       assert.deepEqual(errors, []);

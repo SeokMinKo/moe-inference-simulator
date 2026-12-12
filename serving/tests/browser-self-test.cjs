@@ -897,7 +897,8 @@ test('P1: design polish prioritizes mobile results and progressively discloses d
   assert.match(testsInitFull, /initializeResponsiveGraphFilters\(\)/);
   assert.match(shadcnSource, /\.graphPanel \.copyToolbar \{[^}]*order: 4;/);
   assert.match(shadcnSource, /\.copyToolbar \.copyAction \{ color: #f8fafc; \}/);
-  assert.match(shadcnSource, /\.actionToolbar \{\s*position: static;/);
+  // A non-sticky, positioned toolbar must stack above the initial result panel.
+  assert.match(shadcnSource, /\.actionToolbar \{\s*position: relative;\s*top: auto;\s*z-index: 40;/);
   assert.match(shadcnSource, /\.sweepParameters \{ order: 0; \}/);
   assert.match(shadcnSource, /\.parameterPicker \{ order: 1; \}/);
   assert.match(shadcnSource, /\.graphPanel > h3 \{ margin: 4px 0 10px; \}/);

@@ -156,7 +156,9 @@ button:disabled { cursor: not-allowed; opacity: .48; }
 .kpi:nth-child(3) b { color: inherit; }
 
 .actionToolbar {
-  position: static;
+  position: relative;
+  top: auto;
+  z-index: 40;
   background: rgba(8, 9, 10, .92);
   background: color-mix(in srgb, hsl(var(--background)) 92%, transparent);
   border-color: hsl(var(--border));
