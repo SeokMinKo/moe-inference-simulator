@@ -7,3 +7,29 @@ body{font-size:18px;padding:28px 24px;background:#e8edf1}main,.slide{display:blo
 .lab-sweep{border:1px solid #c0d1e0;background:#f5f8fc;border-radius:8px;padding:16px 18px;margin:22px 0}.sweep-heading{display:flex;align-items:baseline;gap:14px;margin-bottom:12px}.sweep-heading h2{margin:0;font-size:19px}.sweep-heading span{font-size:12px;color:#536776}.sweep-controls{display:grid;grid-template-columns:minmax(180px,2fr) repeat(3,minmax(100px,1fr)) auto;gap:12px;align-items:end}.sweep-controls label,.sweep-range label{display:flex;flex-direction:column;gap:5px;font-size:12px;color:#536776}.sweep-controls select,.sweep-range input{min-height:35px;width:100%;border:1px solid #acbdca;border-radius:4px;background:white;color:#182b3c;padding:6px;font-size:13px;min-width:0}.sweep-actions{display:flex;gap:7px;flex-wrap:wrap}.sweep-actions button{padding:7px 10px;font-size:12px;min-height:35px}.sweep-actions .primary{background:#2e60c2;border-color:#2e60c2;color:#fff}.sweep-footer{display:flex;justify-content:space-between;gap:12px;font-size:12px;line-height:1.4;margin-top:12px}.sweep-footer>span:first-child{color:#1f5d98;font-weight:600}.sweep-footer>span:last-child{color:#536776}.sweep-range{display:flex;align-items:end;gap:12px;margin-top:12px}.sweep-range label{max-width:120px}.sweep-range>span{font-size:12px;color:#536776;padding-bottom:8px}.sweep-history{margin-top:12px;padding:11px;background:#f5f8fc;border-radius:5px;color:#182b3c}.sweep-history-heading{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:12px}.sweep-history label{display:flex;gap:5px;align-items:center;font-size:10px;color:#536776}.sweep-history select{padding:3px;border:1px solid #b6c7d5;border-radius:4px;font-size:11px;min-width:0;background:#fff;color:#182b3c}.sweep-history svg{width:100%;height:auto;display:block}.sweep-history p{font-size:11px;line-height:1.4;margin:0;color:#536776}.lab-results{max-height:calc(100vh - 40px);overflow-y:auto;scrollbar-width:thin}button:disabled{opacity:.45;cursor:default}@media(max-width:1150px){.sweep-controls{grid-template-columns:2fr 1fr 1fr 1fr}.sweep-actions{grid-column:1/-1}}@media(max-width:1000px){.lab-results{max-height:none;overflow:visible}}@media(max-width:650px){.sweep-controls{grid-template-columns:1fr 1fr}.sweep-controls>label:first-child{grid-column:1/-1}.sweep-footer{flex-direction:column}.sweep-range{flex-wrap:wrap}.sweep-heading{align-items:start;flex-direction:column;gap:5px}.lab-sweep{padding:14px}.sweep-history-heading{flex-wrap:wrap}}@media print{.lab-results{max-height:none;overflow:visible}.lab-sweep{display:none}}
 /* Natural-width quick picks also print clearly in static renderers. */
 .lab-presets{display:block;line-height:1;margin-top:5px}.lab-presets button{display:inline-block;width:auto;margin:2px 3px 2px 0;vertical-align:middle}.lab-kv-config{min-width:0}.lab-kv-config .lab-fields{min-width:0}
+
+/* Inference Lab uses the same palette across all experiment screens. */
+#lab-output{width:100%;min-height:34px;padding:4px 6px;border:1px solid #acbdca;border-radius:4px}
+@media screen{
+  :root{color-scheme:dark;--ink:#ebedf4;--blue:#b5b4ff;--muted:#b9becb;--teal:#5adbc0;--line:#343740;--orange:#edbf78;--paper:#191b21}
+  html,body,.slide{background:#0e0f13}
+  body{font-family:system-ui,sans-serif}
+  #slide-10.moe-lab .dek{font-size:16px;line-height:1.6}
+  .lab-sweep,.lab-group,.lab-modal,.lab-modal-top,.lab-results{color:var(--ink);background:#191b21;border-color:var(--line)}
+  .lab-kv-config,.lab-derived{background:#22252d;border-color:var(--line)}
+  .eyebrow,.lab-toolbar,.lab-group h3{border-color:var(--line);color:var(--ink)}
+  .dek,.lab-field>label,.lab-derived span,.lab-group-note,.sweep-heading span,.sweep-controls label,.sweep-range label,.sweep-footer>span:last-child,.sweep-range>span,.lab-timelegend{color:var(--muted)}
+  .sweep-footer>span:first-child,.lab-derived output,.lab-status{color:var(--teal)}
+  .lab-status.invalid{color:#ffaf94}
+  button,.lab-presets button,.lab-field select,.lab-step input,.sweep-controls select,.sweep-range input,#lab-output{background:#24262e;border-color:#3e414d;color:var(--ink)}
+  button.primary,.sweep-actions .primary{background:#5955c7;border-color:#736fe2}
+  button:hover,.lab-presets button[aria-pressed=true]{background:#3b3961;border-color:#827fee;color:#fff}
+  .lab-field input:disabled{background:#1f2229;color:#989ead}
+  .lab-chart,.sweep-history{color-scheme:light}
+}
+@media(max-width:650px){
+  .eyebrow{flex-wrap:wrap;gap:6px}
+  .lab-group-note{grid-column:1/-1}
+  .lab-field input,.lab-field select,.lab-step button{min-height:38px}
+  .lab-layout,.lab-inputs,.lab-group,.lab-field,.sweep-controls label{min-width:0}
+}

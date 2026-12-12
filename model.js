@@ -2,7 +2,7 @@
 const KV_FORMAT_BITS=Object.freeze({fp16:16,bf16:16,fp8:8,int8:8,int4:4});
 function calculateKV(v){
  const mode=v.kvMode??'reference',format=v.kvFormat??'fp16',bits=KV_FORMAT_BITS[format];
- if(!['reference','geometry'].includes(mode)||!bits)throw new Error('Choose a valid KV sizing method and format.');
+ if(!['reference','geometry'].includes(mode)||!Object.hasOwn(KV_FORMAT_BITS,format))throw new Error('Choose a valid KV sizing method and format.');
  let referenceKB=v.kvKB;
  if(mode==='geometry'){
   for(const k of ['kvLayers','kvHeads','kvDim'])if(!Number.isSafeInteger(v[k])||v[k]<=0)throw new Error('KV layers, heads and head dimension must be positive whole numbers.');
@@ -15,6 +15,14 @@ function calculateKV(v){
  return {mode,format,bits,referenceKB,payloadKB,metadataKB,effectiveKB:payloadKB+metadataKB,extraSecondsPerToken:quantized?extraUs/1e6:0};
 }
 
+function expertUnion(v,batch){
+ const max=Math.min(v.experts,batch*v.active);
+ if(v.sharing===0||batch===1)return v.active;
+ if(v.sharing===2)return max;
+ const mean=-v.experts*Math.expm1(batch*Math.log1p(-v.active/v.experts));
+ return Math.max(v.active,Math.min(max,Math.ceil(mean-1e-9)));
+}
+
 function simulateMoE(v){
  const integer=['batch','prompt','layers','experts','active','window'];
  const positive=['batch','prompt','layers','experts','active','expertM','bits','decodeTops','prefillTops','dramBW','dramUse','dramGB','cacheGB','ufs','window'];
@@ -25,12 +33,14 @@ function simulateMoE(v){
  if(v.active>v.experts)throw new Error('Active experts cannot exceed experts per layer.');
  if(v.hit<0||v.hit>100||v.initialHit<0||v.initialHit>100||v.dramUse>100||v.bits<1||v.bits>64)throw new Error('Hits must be 0–100%, utilization >0–100%, and weight bits 1–64.');
  if(![0,1,2].includes(v.sharing))throw new Error('Choose an expert-sharing scenario.');
- const output=1000,repicks=Math.floor((output-1)/v.window),windows=repicks+1;
+ const output=v.output??1000;
+ if(!Number.isSafeInteger(output)||output<2||output>65536)throw new Error('Output must be 2–65,536 tokens.');
+ const repicks=Math.floor((output-1)/v.window),windows=repicks+1;
  const totalB=v.sharedB+v.layers*v.experts*v.expertM/1000;
  const activeB=v.sharedB+v.layers*v.active*v.expertM/1000;
  const batch=v.batch,totalOutput=batch*output;
  // Rounded expected union is an explicit scenario, not a measured routing trace.
- const unionExperts=v.sharing===0?v.active:v.sharing===2?Math.min(v.experts,batch*v.active):Math.min(v.experts,Math.ceil(v.experts*(1-(1-v.active/v.experts)**batch)-1e-9));
+ const unionExperts=expertUnion(v,batch);
  const expertGB=v.expertM*v.bits/8000,selectedGB=v.layers*unionExperts*expertGB;
  const sharedGB=v.sharedB*v.bits/8,weightGB=sharedGB+selectedGB;
  const kv=calculateKV(v);
@@ -97,4 +107,4 @@ function labRoof(v,r,fixedDomain=null){
  return {intensity,tops,tps,tpsScale,ceilingTPS:Math.min(c,bw*intensity/1000)*tpsScale,knee,ceiling:Math.min(c,bw*intensity/1000),point:{x:x(intensity),y:y(tops)},current:curve(bw,c),reference:curve(44.8,8),prefillCurve:curve(bw,v.prefillTops),prefillIntensity,prefillTPS,prefillTops,prefillCeiling:Math.min(v.prefillTops,bw*prefillIntensity/1000),prefillCeilingTPS:Math.min(v.prefillTops,bw*prefillIntensity/1000)*tpsScale,prefillPoint:{x:x(prefillIntensity),y:y(prefillTops)},xticks,yticks,domain:{xmin,xmax,ymin,ymax}};
 }
 
-if(typeof module!=="undefined")module.exports={simulateMoE,labRoof,calculateKV};
+if(typeof module!=="undefined")module.exports={simulateMoE,labRoof,calculateKV,expertUnion};

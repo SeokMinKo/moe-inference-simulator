@@ -1,7 +1,7 @@
 const {parseHTML}=require('linkedom');const vm=require('node:vm'),fs=require('node:fs'),path=require('node:path');
 const root=path.join(__dirname,'..');
 function boot(){
- const {window}=parseHTML(fs.readFileSync(path.join(root,'index.html'),'utf8')),document=window.document;
+ const {window}=parseHTML(fs.readFileSync(path.join(root,'batch.html'),'utf8')),document=window.document;
  // linkedom does not implement writable select.value / timer scheduling.
  for(const n of document.querySelectorAll('select')){let val=n.querySelector('option[selected]')?.getAttribute('value')||n.querySelector('option')?.getAttribute('value')||'';Object.defineProperty(n,'value',{get:()=>val,set:x=>val=String(x)});}
  let next=0;const timers=new Map();

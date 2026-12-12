@@ -21,6 +21,7 @@
 </head>
 <body>
 <div class="shell">
+<div style="padding:12px 0;font-size:14px;line-height:1.6"><a id="back-lab" href="../index.html" style="color:var(--cyan)">Inference Lab</a> <span id="lab-import"></span></div>
 <header class="topbar">
  <div class="logo"><div class="logo-mark">◈</div><span>ROOFLINE <span style="color:var(--cyan)">LAB</span> <span style="font-weight:450;color:#658096">/ 2.1</span></span></div>
  <div class="topright"><span class="smallpill">● ANALYTICAL MODEL</span><button class="ghost" id="share" title="현재 설정을 URL에 복사">↗ 설정 공유</button><button class="ghost" id="export" title="Roofline 차트를 SVG로 저장">⇩ SVG 저장</button><button class="ghost" id="reset" title="기본 설정으로 초기화">↺</button></div>
@@ -65,7 +66,7 @@
   <p class="micro">마커의 색상은 모델을 나타냅니다. 밀집한 점은 가는 연결선과 함께 시각적으로 분산합니다. 정확한 AI/성능은 하단 범례와 Hover에 표시됩니다. Prefill은 선택한 Prompt 전체에서 Expert를 재사용하는 이상적 상한을 가정하며, 실제 attention·스케줄링·스토리지 지연은 포함하지 않습니다.</p>
   </section>
  <section class="panel sweep-panel"><div class="card-head"><div><h2>Batch sweep <span class="annotation">/ 선택 모델</span></h2><p>현재 선택한 추론 단계의 Batch 크기에 따른 Throughput 변화</p></div><div class="sweep-head-controls"><select id="sweep-phase" class="select" aria-label="Batch sweep 추론 단계"><option value="decode">Decode output TPS</option><option value="prefill">Prefill input tok/s</option></select><span id="sweep-name" class="annotation-pill">—</span></div></div><svg id="sweep-chart" class="sweep-plot" viewBox="0 0 900 194" role="img" aria-label="Aggregate tokens per second versus batch size for selected phase"></svg><div class="sweep-footer"><span id="sweep-legend">—</span><span>색상: 현재 / 회색 점선: 비교 메모리</span></div></section>
- <div class="lower"><section class="panel"><h2>Model working set <span class="annotation">/ 가정값 및 메모리 용량</span></h2><table class="data-table"><thead><tr><th>모델</th><th>총 파라미터</th><th>활성 / token</th><th>필요 용량*</th><th>탑재</th></tr></thead><tbody id="model-body"></tbody></table><p class="micro">* 모델 전체 Weight + KV(Batch×Context) + 8% 여유 공간을 포함한 근사치. Prefill, MTP, Vision 런타임 및 실제 메모리 단편화는 별도. 용량 초과 시 TPS는 <strong style="color:var(--amber)">성능 상한 가정치</strong>일 뿐, 실행 가능한 수치가 아닙니다.</p></section>
+ <div class="lower"><section class="panel"><h2>Model working set <span class="annotation">/ Prefill·Decode 중 최대 필요 용량</span></h2><table class="data-table"><thead><tr><th>모델</th><th>총 파라미터</th><th>활성 / token</th><th>필요 용량*</th><th>탑재</th></tr></thead><tbody id="model-body"></tbody></table><p class="micro">* 모델 전체 Weight + KV(Batch×Context) + 8% 여유 공간을 포함한 근사치. Prefill, MTP, Vision 런타임 및 실제 메모리 단편화는 별도. 용량 초과 시 TPS는 <strong style="color:var(--amber)">성능 상한 가정치</strong>일 뿐, 실행 가능한 수치가 아닙니다.</p></section>
  <section class="panel"><h2>Why does it move?</h2><div class="formula">AI = operations / transferred bytes<br>Roof = min(effective TOPS, AI × effective BW / 1000)<br>Decode TPS ≈ Batch / decode step time<br>Prefill tok/s ≈ (Batch × prompt tokens) / prefill time</div><p class="insight" id="insight">—</p><p class="micro">Prefill은 전체 입력 토큰 범위에서 Weight를 1회 재사용하는 낙관적 상한 모델이며, Decode는 1개 토큰씩 생성하는 단계입니다. Compute는 Peak 정밀도와 Weight 정밀도가 동일하다고 보장하지 않습니다. FLOPs·TOPS 혼용은 비교를 위한 연산량 추상화이며, 실제 양자화 커널·디퀀트 비용·스케줄러·네트워크·레이턴시는 반영하지 않습니다.</p></section></div>
  </main></div>
  <div class="sources"><section><h3>References · Memory & compute</h3><div class="source-list"><a href="https://news.samsungsemiconductor.com/global/samsung-unveils-industrys-most-powerful-ufs-5-0-solution-for-next-gen-on-device-ai-applications/" target="_blank" rel="noopener">Samsung UFS 5.0 ↗</a><a href="https://pcisig.com/pci-express-6.0-specification" target="_blank" rel="noopener">PCI-SIG 6.0 ↗</a><a href="https://my.micron.com/about/blog/memory/dram/lpddr6-enabling-scalable-power-efficient-memory-systems-for-data-centers" target="_blank" rel="noopener">Micron LPDDR6 ↗</a><a href="https://news.skhynix.com/en/hbf-at-fms-2026/" target="_blank" rel="noopener">SK hynix HBF ↗</a><a href="https://www.qualcomm.com/laptops/products/snapdragon-x2-elite" target="_blank" rel="noopener">Qualcomm X2 Elite ↗</a><a href="https://genio.mediatek.com/genio-1200" target="_blank" rel="noopener">MediaTek Genio ↗</a><a href="https://www.nvidia.com/en-us/data-center/hgx/" target="_blank" rel="noopener">NVIDIA HGX ↗</a><a href="https://docs.cloud.google.com/compute/docs/tpus/tpu-machines" target="_blank" rel="noopener">Google Cloud TPU ↗</a><a href="https://openai.com/index/openai-broadcom-jalapeno-inference-chip/" target="_blank" rel="noopener">OpenAI Jalapeño ↗</a></div></section><section><h3>References · Model architecture</h3><div class="source-list"><a href="https://deepseek.com/en/news/deepseek-v4-1-flash/" target="_blank" rel="noopener">DeepSeek V4.1 Flash ↗</a><a href="https://github.com/QwenLM/Qwen3.8-Flash-Next" target="_blank" rel="noopener">Qwen3.8 Flash Next ↗</a><a href="https://huggingface.co/docs/transformers/main/en/model_doc/glm5_next" target="_blank" rel="noopener">GLM-5.3-Flash ↗</a></div><p class="micro">추정 모델: 활성 파라미터 2 OP/parameter, Expert 선택 독립성, sparse lookup/attention traffic 간략화. 기종별 실제 실행 지원은 확인하지 않습니다. 마지막 검증: 2026-11-23.</p></section></div>
@@ -110,11 +111,11 @@ const $=q=>document.querySelector(q), $$=q=>[...document.querySelectorAll(q)];
 const fmt=(n,d=1)=>!Number.isFinite(n)?'—':n>=10000?Math.round(n).toLocaleString('en-US'):n>=100?Math.round(n).toLocaleString('en-US'):n>=10?n.toFixed(1):n>=1?n.toFixed(d):n>=.01?n.toFixed(2):n.toExponential(1);
 const escapeHTML=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[c]));
 const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
-function mprops(memKey=state.memory){let preset=MEM[memKey];return { ...preset, bw:memKey===state.memory&&state.bwOverride!=null?state.bwOverride:preset.bw, capacity:memKey===state.memory&&state.capOverride!=null?state.capOverride:preset.capacity};}
+function mprops(memKey=state.memory,baseline=false){let preset=MEM[memKey];return { ...preset, bw:!baseline&&memKey===state.memory&&state.bwOverride!=null?state.bwOverride:preset.bw, capacity:!baseline&&memKey===state.memory&&state.capOverride!=null?state.capOverride:preset.capacity};}
 function cprops(){return {...COMPUTE[state.compute],peak:state.peakOverride!=null?state.peakOverride:COMPUTE[state.compute].peak};}
 function uniqueExpertCount(model,batch){const {expertCount:E,k}=model;if(state.routing==='same')return k;if(state.routing==='disjoint')return Math.min(E,k*batch);return E*(-Math.expm1(batch*Math.log1p(-k/E)));}
-function calc(model,memKey=state.memory,B=state.batch){
- const m=mprops(memKey),c=cprops(),bytesPerParam=state.bits/8,expPool=model.mainB*model.expertPoolFraction;
+function calc(model,memKey=state.memory,B=state.batch,baseline=false){
+ const m=mprops(memKey,baseline),c=cprops(),bytesPerParam=state.bits/8,expPool=model.mainB*model.expertPoolFraction;
  const routedPerToken=expPool*model.k/model.expertCount;
  const sharedB=Math.max(.1,model.activeB-routedPerToken);
  // Approximate shared+union expert data fetched once per decode step.
@@ -136,8 +137,8 @@ function calc(model,memKey=state.memory,B=state.batch){
  return {model,m,c,B,tps,perReq:tps/B,memSec,computeSec,stepSec,ai,bytesGB,opG,requiredGB,weightGB,kvCapacityGB,fits,bottleneck:memSec>=computeSec?'MEMORY':'COMPUTE',effectiveBW,effectiveCompute,ridge:effectiveCompute*1000/effectiveBW,sharedB,unionB};
 }
 // Prefill: a separate phase, with idealized whole-prompt weight reuse (not a measured serving TPS).
-function calcPrefill(model,memKey=state.memory,B=state.batch){
- const m=mprops(memKey),c=cprops(),N=B*state.promptTokens,bytesPerParam=state.bits/8,expPool=model.mainB*model.expertPoolFraction;
+function calcPrefill(model,memKey=state.memory,B=state.batch,baseline=false){
+ const m=mprops(memKey,baseline),c=cprops(),N=B*state.promptTokens,bytesPerParam=state.bits/8,expPool=model.mainB*model.expertPoolFraction;
  const routedPerToken=expPool*model.k/model.expertCount;
  const sharedB=Math.max(.1,model.activeB-routedPerToken);
  const unionB=expPool*uniqueExpertCount(model,N)/model.expertCount;
@@ -165,13 +166,28 @@ function init(){const grid=$('#mem-grid');['flash','dram','hbf'].forEach((family
  $('#bw-eff').addEventListener('input',e=>{state.bwEff=Number(e.target.value);render()});
  $('#compute-eff').addEventListener('input',e=>{state.computeEff=Number(e.target.value);render()});
  $('#routing').addEventListener('change',e=>{state.routing=e.target.value;render()});
- [['bw-override','bwOverride'],['cap-override','capOverride'],['peak-override','peakOverride']].forEach(([id,key])=>$('#'+id).addEventListener('input',e=>{const n=e.target.value===''?null:Number(e.target.value);if(n!==null&&!(n>0))return;state[key]=n;render()}));
+ [['bw-override','bwOverride'],['cap-override','capOverride'],['peak-override','peakOverride']].forEach(([id,key])=>$('#'+id).addEventListener('input',e=>{const n=e.target.value===''?null:Number(e.target.value);if(n!==null&&(!Number.isFinite(n)||n<Number(e.target.min)||n>Number.MAX_SAFE_INTEGER))return;state[key]=n;render()}));
  $('#restore-presets').addEventListener('click',()=>{state.bwOverride=null;state.capOverride=null;state.peakOverride=null;sync();render()});
  $('#reset').addEventListener('click',()=>{state={...DEFAULT};sync();render()});
  $('#share').addEventListener('click',async()=>{const q=new URLSearchParams();Object.entries(state).filter(([k,v])=>DEFAULT[k]!==v&&v!==null).forEach(([k,v])=>q.set(k,String(v)));const link=location.origin+location.pathname+(q.toString()?'?'+q:'');try{await navigator.clipboard.writeText(link);$('#status').textContent='설정 URL을 클립보드에 복사했습니다'}catch(e){prompt('설정 URL',link)}});
  $('#export').addEventListener('click',()=>{let svg=$('#roofline').cloneNode(true);svg.setAttribute('xmlns','http://www.w3.org/2000/svg');svg.setAttribute('width','900');svg.setAttribute('height','340');let data=new XMLSerializer().serializeToString(svg);const url=URL.createObjectURL(new Blob([data],{type:'image/svg+xml;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='roofline-decode-memory-compute.svg';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)});
- const p=new URLSearchParams(location.search);Object.keys(DEFAULT).forEach(k=>{if(!p.has(k))return;let v=p.get(k);if(['batch','bits','context','promptTokens','bwEff','computeEff','bwOverride','capOverride','peakOverride'].includes(k))v=Number(v);if(k==='memory'&&!MEM[v])return;if(k==='baseline'&&!MEM[v])return;if(k==='compute'&&!COMPUTE[v])return;if(k==='selected'&&!MODELS.some(m=>m.id===v))return;if(typeof DEFAULT[k]==='number'&&!Number.isFinite(v))return;state[k]=v});
+ const p=new URLSearchParams(location.search);Object.keys(DEFAULT).forEach(k=>{if(!p.has(k))return;let v=p.get(k);if(['batch','bits','context','promptTokens','bwEff','computeEff','bwOverride','capOverride','peakOverride'].includes(k))v=Number(v);if(k==='memory'&&!Object.hasOwn(MEM,v))return;if(k==='baseline'&&!Object.hasOwn(MEM,v))return;if(k==='compute'&&!Object.hasOwn(COMPUTE,v))return;if(k==='selected'&&!MODELS.some(m=>m.id===v))return;if(typeof DEFAULT[k]==='number'&&!Number.isSafeInteger(v))return;
+ if(k==='context'&&![4096,32768,131072,262144].includes(v))return;
+ const minimum={bwOverride:0.1,capOverride:1,peakOverride:0.01};
+ if(Object.hasOwn(minimum,k)&&(!Number.isFinite(v)||v<minimum[k]||v>Number.MAX_SAFE_INTEGER))return;
+ state[k]=v});
  state.batch=clamp(state.batch,1,128);state.bwEff=clamp(state.bwEff,10,100);state.computeEff=clamp(state.computeEff,5,100);if(![4,8,16].includes(state.bits))state.bits=4;if(!['independent','same','disjoint'].includes(state.routing))state.routing='independent';if(![128,512,1024,4096,8192].includes(state.promptTokens))state.promptTokens=1024;if(!['decode','prefill'].includes(state.sweepPhase))state.sweepPhase='decode';
+ if(p.has('fromLab')){
+   const link=$('#back-lab');link.href='../?'+new URLSearchParams(p.get('fromLab'));link.textContent='Inference Lab · 원래 실험 복원';
+   for(const [k,key] of [['context','context'],['prompt','promptTokens']]){
+     const value=Number(p.get(key));
+     if(Number.isSafeInteger(value)&&value>0&&value<=1048576){
+       state[key]=value;
+       if(![...$('#'+k).options].some(o=>Number(o.value)===value))$('#'+k).add(new Option(value+' tokens',String(value)));
+     }
+   }
+   $('#lab-import').textContent=' · 메모리 용량·대역폭, TOPS, 배치, 정밀도, 입력·문맥을 적용했습니다. 이 화면은 고유 모델 3종과 효율 100%를 가정합니다.';
+ }
  sync();render();
 }
 function sync(){$('#compute').value=state.compute;$('#baseline').value=state.baseline;$('#batch').value=state.batch;$('#context').value=state.context;$('#prompt').value=state.promptTokens;$('#sweep-phase').value=state.sweepPhase;$('#bw-eff').value=state.bwEff;$('#compute-eff').value=state.computeEff;$('#routing').value=state.routing;$('#bw-override').value=state.bwOverride??'';$('#cap-override').value=state.capOverride??'';$('#peak-override').value=state.peakOverride??'';$$('#precision button').forEach(b=>b.classList.toggle('active',Number(b.dataset.bits)===state.bits));}
@@ -179,11 +195,11 @@ function render(){const m=mprops(),c=cprops();$$('#mem-grid .mem-btn').forEach(b
   const metrics=MODELS.map(x=>calc(x)),prefills=MODELS.map(x=>calcPrefill(x));
   $('#results').innerHTML=metrics.map((r,i)=>{const p=prefills[i];return `<button class="result ${state.selected===r.model.id?'active':''}" style="--c:${r.model.color}" data-model="${r.model.id}" aria-pressed="${state.selected===r.model.id}"><div class="result-name"><span class="dot"></span>${escapeHTML(r.model.name)}</div><div class="result-meta">${escapeHTML(r.model.desc)}</div><div class="result-pair"><div class="result-kpi"><label>PREFILL · INPUT</label><strong>${fmt(p.tps)}</strong><small>tok/s · B${state.batch} · ${state.promptTokens} tokens</small></div><div class="result-kpi"><label>DECODE · OUTPUT</label><strong>${fmt(r.tps)}</strong><small>tok/s · B${state.batch}</small></div></div><div class="result-foot"><span class="result-status ${!r.fits||!p.fits?'warn':'good'}">${!Number.isFinite(r.tps)?'컴퓨트 수치 필요':r.fits&&p.fits?'용량 충족':'용량 초과 · 가정치'}</span><span class="result-secondary">Prefill ${fmt(p.stepSec)}s · TPOT ${fmt(r.stepSec*1000)}ms</span></div></button>`}).join('');
   $$('#results .result').forEach(b=>b.addEventListener('click',()=>{state.selected=b.dataset.model;render()}));
- $('#model-body').innerHTML=metrics.map(r=>`<tr><td><span class="model-dot" style="background:${r.model.color}"></span>${r.model.short}</td><td>${r.model.mainB+r.model.extraB}B</td><td>${r.model.activeB}B</td><td>${fmt(r.requiredGB)} GB</td><td><span class="fitflag ${r.fits?'yes':'no'}">${r.fits?'충족':'초과'}</span></td></tr>`).join('');
+ $('#model-body').innerHTML=metrics.map((decode,i)=>prefills[i].requiredGB>decode.requiredGB?prefills[i]:decode).map(r=>`<tr><td><span class="model-dot" style="background:${r.model.color}"></span>${r.model.short}</td><td>${r.model.mainB+r.model.extraB}B</td><td>${r.model.activeB}B</td><td>${fmt(r.requiredGB)} GB</td><td><span class="fitflag ${r.fits?'yes':'no'}">${r.fits?'충족':'초과'}</span></td></tr>`).join('');
  $('#metric-bw').textContent=fmt(m.bw*state.bwEff/100);$('#metric-peak').textContent=fmt(c.peak*state.computeEff/100);$('#metric-ridge').textContent=fmt(c.peak*state.computeEff/100*1000/(m.bw*state.bwEff/100));
  $('#sweep-name').textContent=MODELS.find(x=>x.id===state.selected).name;
- const picked=metrics.find(x=>x.model.id===state.selected),base=calc(picked.model,state.baseline);const ratio=picked.tps/base.tps;
- $('#roofline-note').innerHTML=Number.isFinite(ratio)?`<strong>${escapeHTML(m.name)}</strong> 대비 ${escapeHTML(MEM[state.baseline].name)}: <strong>${fmt(ratio)}×</strong> throughput`:'공개 TOPS 미확인 · 값을 입력하세요';
+ const picked=metrics.find(x=>x.model.id===state.selected),base=calc(picked.model,state.baseline,state.batch,true);const ratio=picked.tps/base.tps;
+ $('#roofline-note').innerHTML=Number.isFinite(ratio)?`기준 ${escapeHTML(MEM[state.baseline].name)} 대비 현재 <strong>${escapeHTML(m.name)}</strong> <strong>${fmt(ratio)}×</strong> throughput`:'공개 TOPS 미확인 · 값을 입력하세요';
  $('#insight').innerHTML=insightFor(picked,base);
   renderRoofPhase(metrics,'decode');renderRoofPhase(prefills,'prefill');renderSweep(picked.model);$('#status').textContent=c.peak===0?'공개 TOPS 미확인. 고급 설정에서 피크 값을 입력하세요.':`${m.name} × ${c.name} · Batch ${state.batch} · ${state.bits}-bit`;
 }
@@ -207,7 +223,7 @@ function spreadMarkers(points,minDistance=21){
 function renderRoofPhase(data,phase){
  const isPrefill=phase==='prefill',svg=$(isPrefill?'#roofline-prefill':'#roofline');svg.replaceChildren();
  const W=900,H=340,L=74,R=28,T=32,B=45,w=W-L-R,h=H-T-B;
- const curr=mprops(),base=mprops(state.baseline),c=cprops(),ep=c.peak*state.computeEff/100,curBW=curr.bw*state.bwEff/100,baseBW=base.bw*state.bwEff/100;
+ const curr=mprops(),base=mprops(state.baseline,true),c=cprops(),ep=c.peak*state.computeEff/100,curBW=curr.bw*state.bwEff/100,baseBW=base.bw*state.bwEff/100;
  const xx0=.2,xx1=100000,y0=.0003,y1=Math.max(5,ep*1.35);
  const X=v=>logmap(clamp(Number.isFinite(v)?v:xx0,xx0,xx1),xx0,xx1,L,w);
  const Y=v=>T+h-logmap(clamp(Number.isFinite(v)?v:y0,y0,y1),y0,y1,0,h);
@@ -225,7 +241,7 @@ function renderRoofPhase(data,phase){
   draw(svg,'text',{x:L+12,y:T+h-13,fill:'#5caab4','font-size':11,'font-weight':650},'MEMORY-BOUND');
   const points=data.filter(r=>Number.isFinite(r.tps)&&Number.isFinite(r.ai)).map(r=>({r,x:X(r.ai),y:Y(Math.max(y0,Math.min(ep,r.ai*curBW/1000))),left:L,right:L+w,top:T,bottom:T+h}));
   spreadMarkers(points);
-  points.forEach(p=>{const r=p.r,color=r.model.color,baseR=isPrefill?calcPrefill(r.model,state.baseline):calc(r.model,state.baseline);
+  points.forEach(p=>{const r=p.r,color=r.model.color,baseR=isPrefill?calcPrefill(r.model,state.baseline,state.batch,true):calc(r.model,state.baseline,state.batch,true);
    const bx=X(baseR.ai),by=Y(Math.max(y0,Math.min(ep,baseR.ai*baseBW/1000)));
    draw(svg,'line',{x1:bx,y1:by,x2:p.x,y2:p.y,stroke:color,'stroke-width':1.3,'stroke-dasharray':'3 5',opacity:.46});
    draw(svg,'circle',{cx:bx,cy:by,r:4,fill:'#1b2e40',stroke:color,'stroke-width':1.2,opacity:.64});
@@ -246,12 +262,12 @@ function renderRoofPhase(data,phase){
 function moveTip(e){const chart=e.currentTarget.closest('.chartwrap'),rect=chart.getBoundingClientRect(),tip=chart.querySelector('.tooltip');const clientX=e.clientX||rect.left+rect.width/2,clientY=e.clientY||rect.top+rect.height/2;tip.style.left=clamp(clientX-rect.left+12,0,Math.max(0,rect.width-220))+'px';tip.style.top=Math.max(0,clientY-rect.top-83)+'px'}
 function showTip(e,r,phase){const chart=e.currentTarget.closest('.chartwrap'),t=chart.querySelector('.tooltip');t.innerHTML=`<strong style="color:${r.model.color}">${r.model.name} · ${phase.toUpperCase()}</strong><br>AI ${fmt(r.ai)} OP/B<br>Throughput ${fmt(r.tps)} input/output tok/s<br>Phase time ${fmt(r.stepSec)}s<br>${r.bottleneck}-bound · ${r.fits?'용량 충족':'용량 초과'}`;t.style.display='block';moveTip(e)}
 function hideTip(e){const chart=e.currentTarget.closest('.chartwrap');chart.querySelector('.tooltip').style.display='none'}
-function renderSweep(model){const svg=$('#sweep-chart');svg.replaceChildren();const W=900,H=194,L=52,R=20,T=12,B=30,w=W-L-R,h=H-T-B;const batches=[1,2,4,8,12,16,24,32,48,64,80,96,112,128];const phaseCalc=state.sweepPhase==='prefill'?calcPrefill:calc;const lines=[[state.baseline,'#75889d',true],[state.memory,'#36d6dc',false]].map(([key,color,dash])=>({key,color,dash,points:batches.map(b=>phaseCalc(model,key,b))}));const maxY=Math.max(2,...lines.flatMap(x=>x.points.map(d=>Number.isFinite(d.tps)?d.tps:0)))*1.09;const X=b=>L+(b-1)/127*w,Y=y=>T+h-y/maxY*h;
+function renderSweep(model){const svg=$('#sweep-chart');svg.replaceChildren();const W=900,H=194,L=52,R=20,T=12,B=30,w=W-L-R,h=H-T-B;const batches=[1,2,4,8,12,16,24,32,48,64,80,96,112,128];const phaseCalc=state.sweepPhase==='prefill'?calcPrefill:calc;const lines=[[state.baseline,'#75889d',true],[state.memory,'#36d6dc',false]].map(([key,color,dash])=>({key,color,dash,points:batches.map(b=>phaseCalc(model,key,b,dash))}));const maxY=Math.max(2,...lines.flatMap(x=>x.points.map(d=>Number.isFinite(d.tps)?d.tps:0)))*1.09;const X=b=>L+(b-1)/127*w,Y=y=>T+h-y/maxY*h;
  for(let i=0;i<5;i++){let v=maxY*i/4,y=Y(v);draw(svg,'line',{x1:L,y1:y,x2:W-R,y2:y,stroke:'#294152','stroke-dasharray':'3 6'});draw(svg,'text',{x:L-7,y:y+4,'text-anchor':'end','font-size':10,fill:'#8ea5b8'},fmt(v))}
  [1,8,16,32,64,96,128].forEach(b=>{const x=X(b);draw(svg,'text',{x,y:H-9,'text-anchor':'middle','font-size':10,fill:'#8fa8b7'},b);if(b>1&&b<128)draw(svg,'line',{x1:x,y1:T,x2:x,y2:T+h,stroke:'#25394b','stroke-dasharray':'2 6'})});
  lines.forEach(x=>{if(x.points.every(p=>!Number.isFinite(p.tps)))return;let d=x.points.map((p,i)=>`${i?'L':'M'}${X(batches[i]).toFixed(2)} ${Y(p.tps).toFixed(2)}`).join(' ');draw(svg,'path',{d,stroke:x.color,'stroke-width':x.dash?2:3.3,'stroke-dasharray':x.dash?'7 6':'none',fill:'none','stroke-linecap':'round'});if(!x.dash){const val=phaseCalc(model,state.memory,state.batch);draw(svg,'circle',{cx:X(val.B),cy:Y(val.tps),r:5,fill:'#0c1f2d',stroke:'#36d6dc','stroke-width':2.5});draw(svg,'line',{x1:X(val.B),y1:T,x2:X(val.B),y2:T+h,stroke:'#35d6df',opacity:.3,'stroke-dasharray':'4 5'});}});
  draw(svg,'text',{x:W-R,y:H-4,'text-anchor':'end',fill:'#7792a4','font-size':10},'Batch →');
-  const current=phaseCalc(model),base=phaseCalc(model,state.baseline);$('#sweep-legend').innerHTML=`B${state.batch} : <strong>${fmt(current.tps)} tok/s</strong> (현재) / ${fmt(base.tps)} tok/s (기준)`;
+  const current=phaseCalc(model),base=phaseCalc(model,state.baseline,state.batch,true);$('#sweep-legend').innerHTML=`B${state.batch} : <strong>${fmt(current.tps)} tok/s</strong> (현재) / ${fmt(base.tps)} tok/s (기준)`;
  const ratios=[current.tps,base.tps].filter(Number.isFinite);const max=Math.max(...ratios,1);
  let host=$('#sweep-chart').parentElement;let cmp=host.querySelector('.tps-compare');if(!cmp){cmp=el('div',{class:'tps-compare',id:'tps-comparison'});host.appendChild(cmp)}
  const gain=Number.isFinite(current.tps/base.tps)?(current.tps/base.tps):NaN;

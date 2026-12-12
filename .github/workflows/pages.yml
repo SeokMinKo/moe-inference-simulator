@@ -3,15 +3,6 @@ name: Deploy simulators to GitHub Pages
 on:
   push:
     branches: [main]
-    paths:
-      - "index.html"
-      - "styles.css"
-      - "app.js"
-      - "config.js"
-      - "model.js"
-      - "sweep.js"
-      - "roofline-lab/**"
-      - ".github/workflows/pages.yml"
   workflow_dispatch:
 
 permissions:
@@ -33,18 +24,21 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Stage public static assets
-        run: |
-          mkdir -p _site/roofline-lab
-          cp index.html styles.css app.js config.js model.js sweep.js _site/
-          cp roofline-lab/index.html _site/roofline-lab/index.html
-          touch _site/.nojekyll
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm run check
+      - run: npm test
+      - run: npm audit --audit-level=high
+      - run: npm run stage
 
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
 
       - name: Upload Pages artifact
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@v4
         with:
           path: _site
 

@@ -9,10 +9,14 @@ function buildSweepValues(o){
   const {start,end,step}=o;
   if(![start,end,step].every(Number.isFinite)||step<=0||end<start)throw new Error('Use finite From ≤ To values and a positive step.');
   if(o.integer&&![start,end,step].every(Number.isSafeInteger))throw new Error('Count parameters require whole-number endpoints and steps.');
-  const count=Math.floor((end-start)/step+1e-10)+1;
-  if(count>200)throw new Error('Use at most 200 points. Increase the step or shorten the range.');
-  values=Array.from({length:count},(_,i)=>Number((start+i*step).toPrecision(12)));
-  if(values.at(-1)<end-1e-10*Math.max(1,Math.abs(end)))values.push(end);
+  values=[start];
+  for(let i=1;start<end;i++){
+   const point=start+i*step;
+   if(values.length>=200)throw new Error('Use at most 200 points. Increase the step or shorten the range.');
+   if(point>=end||Math.abs(point-end)<=Number.EPSILON*Math.max(Math.abs(end),Math.abs(point))*2){values.push(end);break;}
+   if(point<=values.at(-1))throw new Error('Step is too small for the numerical precision.');
+   values.push(point);
+  }
  }else throw new Error('Choose common values or a custom range.');
  if(values.length>200)throw new Error('Use at most 200 points.');
  for(const v of values){if(typeof v==='number'&&(!Number.isFinite(v)||v<(o.min??-Infinity)||v>(o.max??Infinity)||(o.integer&&!Number.isSafeInteger(v))))throw new Error('Sweep values exceed this parameter’s bounds.');}

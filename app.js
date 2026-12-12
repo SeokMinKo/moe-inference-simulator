@@ -16,16 +16,14 @@
  function update(){
   try{
    const v=Object.fromEntries(keys.map(k=>[k,typeof defaults[k]==='string'?el(k).value:(el(k).value.trim()===''?NaN:Number(el(k).value))]));
-   if(Number.isInteger(v.experts)&&v.experts>0&&v.active>v.experts){v.active=v.experts;el('active').value=String(v.active);flash(el('active'));}
    el('active').setAttribute('max',String(v.experts));
-   if(Number.isSafeInteger(v.active)&&v.active>0&&Number.isSafeInteger(v.experts)&&v.experts>=v.active&&Number.isFinite(v.hit)&&v.hit>=0&&v.hit<=100){const floor=100*Math.max(0,2-v.experts/v.active);if(v.hit<floor){v.hit=floor;el('hit').value=String(floor);flash(el('hit'));}}
    const geometry=v.kvMode==='geometry';el('kvKB').disabled=geometry;for(const k of ['kvLayers','kvHeads','kvDim'])el(k).disabled=!geometry;
    for(const k of ['kvMetadataPct','kvExtraUs'])el(k).disabled=KV_FORMAT_BITS[v.kvFormat]===16;
    document.querySelectorAll('[data-preset],[data-labstep]').forEach(b=>{b.disabled=el(b.dataset.preset||b.dataset.labstep).disabled;});
    const r=simulateMoE(v);
-   show('kvEffective',r.kv.effectiveKB.toFixed(3)+' KB');show('kvPayload',((v.prompt+999)*v.batch*r.kv.payloadKB/1e6).toFixed(3)+' GB');show('kvMetadata',((v.prompt+999)*v.batch*r.kv.metadataKB/1e6).toFixed(3)+' GB');show('kvRatio',r.kv.referenceKB?((r.kv.effectiveKB/r.kv.referenceKB)*100).toFixed(1)+'%':'—');
-   show('kvFormula',`16-bit reference ${r.kv.referenceKB.toFixed(3)} KB × ${r.kv.bits}/16 + metadata = ${r.kv.effectiveKB.toFixed(3)} KB per token. Final KV: batch × (prompt + 999) × this size.`);
-if(v.hit<r.minimumHit){el('hit').value=String(r.minimumHit);flash(el('hit'));}drawRoof(v,r);keys.forEach(k=>el(k).removeAttribute('aria-invalid'));
+   show('kvEffective',r.kv.effectiveKB.toFixed(3)+' KB');show('kvPayload',((v.prompt+v.output-1)*v.batch*r.kv.payloadKB/1e6).toFixed(3)+' GB');show('kvMetadata',((v.prompt+v.output-1)*v.batch*r.kv.metadataKB/1e6).toFixed(3)+' GB');show('kvRatio',r.kv.referenceKB?((r.kv.effectiveKB/r.kv.referenceKB)*100).toFixed(1)+'%':'—');
+   show('kvFormula',`16-bit reference ${r.kv.referenceKB.toFixed(3)} KB × ${r.kv.bits}/16 + metadata = ${r.kv.effectiveKB.toFixed(3)} KB per token. Final KV: batch × (prompt + ${v.output-1}) × this size.`);
+   drawRoof(v,r);keys.forEach(k=>el(k).removeAttribute('aria-invalid'));
    show('unionExperts',r.unionExperts);show('totalOutput',r.totalOutput.toLocaleString('en-US'));show('perSequenceTPS',r.feasible?r.perSequenceTPS.toFixed(2):'—');show('tpot',r.feasible?(r.tpot*1000).toFixed(1)+' ms':'—');
    show('tps',r.feasible?r.tps.toFixed(2):'—');show('ttft',r.feasible?r.ttft.toFixed(2):'—');show('quality',r.quality.toFixed(1));
    show('totalB',r.totalB.toFixed(3)+' B');show('activeB',r.activeB.toFixed(3)+' B');show('selectedGB',r.selectedGB.toFixed(3)+' GB');show('missGB',r.missGB.toFixed(3)+' GB');show('finalKV',r.finalKV.toFixed(3)+' GB');show('resident',r.resident.toFixed(2)+' / '+v.dramGB+' GB');show('repicks',r.repicks);
@@ -34,7 +32,7 @@ if(v.hit<r.minimumHit){el('hit').value=String(r.minimumHit);flash(el('hit'));}dr
    for(const [k,t] of Object.entries(times)){const b=el('bar-'+k);b.style.width=(r.feasible?t/r.requestSeconds*100:0)+'%';b.setAttribute('title',`${k}: ${t.toFixed(3)} s`);}
    show('time-note',r.feasible?`TTFT ${r.ttft.toFixed(1)}s · Decode ${r.decode.toFixed(1)}s · Repicks ${r.refillTotal.toFixed(1)}s`:'Allocation does not fit');
    el('status').classList.toggle('invalid',!r.feasible);
-   const all=r.minimumHit>0?` Retained-set overlap: hits ≥ ${r.minimumHit.toFixed(1)}%.`:'';
+   const all=r.minimumHit>0?` Effective hit ${r.effectiveHit.toFixed(1)}% · overlap ≥ ${r.minimumHit.toFixed(1)}%.`:'';
    el('status').textContent=r.feasible?`Initial pick + ${r.repicks} repicks. ${r.missGB.toFixed(3)} GB miss/pick ÷ ${r.loadBW.toFixed(2)} GB/s load BW + predictor = ${(r.refill*1000).toFixed(1)} ms/pick.${all}`:r.issues.join(' ');
   }catch(error){
    el('roof-dot').setAttribute('visibility','hidden');el('roof-prefill-dot').setAttribute('visibility','hidden');show('roof-readout','Complete the inputs to plot a result.');
@@ -130,5 +128,18 @@ if(v.hit<r.minimumHit){el('hit').value=String(r.minimumHit);flash(el('hit'));}dr
  el('modal').addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();close();}if(e.key==='Tab'){e.preventDefault();el('close').focus();}});
  document.addEventListener('deck-change',()=>{if(!el('modal').classList.contains('hidden'))close();});
  document.querySelectorAll('#slide-10 input,#slide-10 output,#lab-roof-readout').forEach(n=>n.addEventListener('animationend',()=>n.classList.remove('lab-flash')));
+ if(typeof location!=='undefined'&&location.search){
+  const query=new URLSearchParams(location.search);
+  if(query.has('fromLab')){
+   const cfg={...defaults};
+   for(const k of keys)if(query.has(k))cfg[k]=typeof defaults[k]==='number'?Number(query.get(k)):query.get(k);
+   const link=el('return');link.href='./?'+new URLSearchParams(query.get('fromLab'));
+   link.textContent='Inference Lab · 원래 실험 복원';
+   try{
+    simulateMoE(cfg);applyInputs(cfg);
+    document.querySelector('.dek').textContent='고정 배치 IFP · 이전 설정에서 구조와 하드웨어를 변환했습니다. PLE 상주 후 남는 공간으로 Expert 캐시를 계산합니다. 기존 KV는 예약 용량에 포함하고 새 입력만 처리합니다. 평균 KV와 캐시 적중률을 쓰며 초기 전체 적재 시간은 제외합니다.';
+   }catch(error){document.querySelector('.dek').textContent='변환 불가 · '+error.message+' 기본 설정을 표시합니다.';}
+  }
+ }
  update();
 })();
