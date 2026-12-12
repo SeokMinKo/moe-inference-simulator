@@ -23,8 +23,8 @@ python3 -m http.server 8000 --bind 127.0.0.1
 
 ### 장문 LISO와 병목 분석
 
-1. **Workloads → LISO · 4K → 256K**에서 4K, 8K, 128K, 256K 입력과 128토큰 출력을 같은 축에서 비교합니다. 원하는 카드에서 적용을 누릅니다.
-2. **Overview → System flow**에서 Prefill과 Decode를 전환합니다. SSD, DRAM, Compute의 시간 비율과 이동 방향을 확인합니다. 비율은 70% 이상 빨강, 30% 이상 70% 미만 노랑, 0% 초과 30% 미만 파랑, 미사용 회색입니다. 각 자원은 시간상 겹칠 수 있습니다.
+1. **Workloads → LISO · 4K–256K**에서 4K, 8K, 128K, 256K 입력과 128토큰 출력을 같은 축에서 비교합니다. 원하는 카드에서 적용을 누릅니다.
+2. **Overview → System architecture**에서 Prefill과 Decode를 전환합니다. Compute, DRAM, SSD 또는 UFS 순으로 시간 비율을 표시합니다. 가중치 읽기, KV 읽기·쓰기, 저장장치 적재 중 하나를 선택하면 해당 경로와 전송량을 확인할 수 있습니다. 비율은 70% 이상 빨강, 30% 이상 70% 미만 노랑, 0% 초과 30% 미만 파랑, 미사용 회색입니다. 각 자원은 시간상 겹칠 수 있습니다.
 3. **Inter-token latency**에서 토큰 간격과 P50·P95·P99를 확인합니다. CSV에는 127개 간격과 누적 시각이 들어갑니다. Batch의 연속 배칭 표에는 여러 요청의 간격을 합친 P95와 P99를 표시합니다.
 
 [장문 입력, ITL, 블록도 계산 근거](docs/unification/flow.md) · [로컬 서버에서 16 GB, 256K 예시 열기](http://127.0.0.1:8000/?mode=e2e&system=edge&prompt=262144&output=128)
@@ -43,6 +43,8 @@ python3 -m http.server 8000 --bind 127.0.0.1
 [알고리즘·ERRC·출처](docs/unification/review.md) · [검증 기록](docs/unification/evidence.md) · [요구사항](docs/unification/spec.md)
 
 ## 개발 및 배포 검증
+
+통합 화면의 원본은 저장소 루트에 있습니다. 블록도는 `silicon.js`와 `silicon.css`, 단계별 전송량 계산은 `diagnosis.js`에 있습니다. Sites용 정적 파일도 `npm run stage`로 만든 `_site/`를 사용합니다. GitHub에 커밋하면 Sites가 자동으로 갱신되지는 않습니다.
 
 Node.js 22 이상에서 실행합니다. stage는 깨끗한 Git 커밋에서만 동작합니다. GitHub Pages는 main에 병합하면 통합된 `_site/`를 게시합니다. SSD 릴리스 매니페스트는 같은 커밋을 참조합니다.
 

@@ -12,7 +12,7 @@
       ...Object.fromEntries(
         Object.entries(Lab.profiles).map(([k, [p, o]]) => [
           k,
-          k + ' · ' + p.toLocaleString('en-US') + ' → ' + o.toLocaleString('en-US'),
+          k.startsWith('LISO ')?k+' · '+o+' out': k + ' · ' + (p>=8192 ? p/1024+'K':p.toLocaleString('en-US')) + ' → ' + (o>=8192?o/1024+'K':o.toLocaleString('en-US')),
         ]),
       ),
       Custom: 'Custom',
@@ -105,7 +105,7 @@
   const tr = (data, cls = '') => `<tr class="${cls}">${data.map((t) => `<td>${t}</td>`).join('')}</tr>`;
   const pct = (n) => num(n * 100, 1) + '%';
   const info = (s) => `<p class="desc">${s}</p>`;
-  const link = (url, name) => `<a href="${url}" target="_blank" rel="noopener">${name} ↗</a>`;
+  const link = (url, name) => `<a href="${url}" target="_blank" rel="noopener">${name}</a>`;
   const bar = (f) => `<span class="bar"><i style="width:${Math.min(100, f * 100)}%"></i></span>${pct(f)}`;
   const modelName = (key) => models[key].name;
   const phaseName = (k) => (k === 'decode' ? 'Decode' : 'Prefill');
@@ -141,7 +141,7 @@
     const valid = grid.filter((row) => row.r).map((row) => row.r);
     const cards = grid
       .map(({ key, prompt, output, r, error }) => {
-        const meta = `<button data-profile="${key}" aria-pressed="${Lab.profileFor(v) === key}">${longer ? '적용' : key} ↗</button>`;
+        const meta = `<button data-profile="${key}" aria-pressed="${Lab.profileFor(v) === key}">${longer ? '적용' : key}</button>`;
         if (!r) return panel(key, meta, info(error));
         return panel(
           `${key} · ${num(prompt)} → ${num(output)}`,
@@ -177,7 +177,7 @@
         select('pressure', v.pressure),
         `<div class="segment group">
           <button data-group="paper" aria-pressed="${!longer}">RooflineDiag</button>
-          <button data-group="liso" aria-pressed="${longer}">LISO · 4K → 256K</button></div>` +
+          <button data-group="liso" aria-pressed="${longer}">LISO · 4K–256K</button></div>` +
           info(
             `${longer ? '출력을 128토큰으로 고정하고 4K·8K·128K·256K 입력을 비교합니다. 1K는 1,024토큰입니다.' : link('https://github.com/HuzhouNLP/RooflineDiag', 'RooflineDiag') + ' · 입력과 출력은 각각 128 또는 4,096토큰입니다.'} 동일한 축과 Batch ${v.batch}에서 비교합니다. ${v.mode === 'e2e' ? 'TTFT는 첫 출력 토큰까지의 시간이며 Cold start의 초기 적재를 포함합니다.' : 'Benchmark는 단계별 독립 실험으로 E2E와 요청당 SSD 합계를 산출하지 않습니다.'}`,
           ),
@@ -290,7 +290,7 @@
               .map((x) =>
                 tr(
                   [
-                    `<button class="item" data-batch="${x.batch}">${x.batch} ↗</button>`,
+                    `<button class="item" data-batch="${x.batch}">${x.batch}</button>`,
                     v.mode === 'e2e' && v.output === 1 ? '—' : x.union,
                     num(x.total),
                     num(x.tpot),
@@ -477,7 +477,7 @@
     target.search = new URLSearchParams(inputs);
     const action =
       r.start && v.output <= 1024
-        ? `<a id="handoff" class="action" href="${target.href}">Open SSD Serving →</a>`
+        ? `<a id="handoff" class="action" href="${target.href}">Open SSD Serving</a>`
         : '<small>Colibri 한도 · 기존 KV ≥ 1, 출력 ≤ 1,024</small>';
     return (
       allocation +
@@ -541,7 +541,7 @@
       ) +
       panel(
         'E2E validation plan',
-        '<button id="plan">CSV ↓</button>',
+        '<button id="plan">CSV 저장</button>',
         info(
           '장비당 640회 실험 계획입니다. Qwen4 기준 4개 워크로드 × Batch 1·2·4·8 × 엔진 2종 × Q4·Q8 × Cold·Warm × 5회입니다. 관측값은 비어 있으며 위 보간 검증에 포함되지 않습니다.',
         ),
@@ -649,7 +649,7 @@
             : view === 'storage'
               ? storage(v, r)
               : overview(v, r);
-    if (view === 'overview') Signals.bind(r);
+    if (view === 'overview') { Signals.bind(r);Board.bind(); }
     if (view !== 'bench' && v.mode === 'benchmark' && fit < 2)
       main.insertAdjacentHTML(
         'beforeend',
@@ -775,6 +775,7 @@
     group = 'paper';
     phase = 'decode';
     zoom = false;
+    Board.reset();
     fill(home);
     render();
   };
@@ -805,5 +806,6 @@
     if (e.key === 'Escape' && !by('backdrop').hidden) drawer(false);
   });
   matchMedia('(min-width:850px)').onchange = () => drawer(false);
+  Board.onLayout(render);
   render();
 })();

@@ -4,8 +4,11 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Inference Lab · MoE Simulator</title>
-    <link rel="icon" href="data:," />
+    <meta name="description" content="MoE 추론 시뮬레이터에서 입력 길이와 배치별 성능, 토큰 간격, 메모리와 SSD 병목을 비교하세요." />
+    <meta name="theme-color" content="#111216" />
+    <link rel="icon" href="mark.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="dashboard.css" />
+    <link rel="stylesheet" href="silicon.css" />
   </head>
   <body>
     <aside id="sidebar">
@@ -20,9 +23,9 @@
       <p role="alert" id="error" hidden></p>
       <div class="labs">
         <h3>Advanced labs</h3>
-        <a href="batch.html">Batch &amp; IFP <span>↗</span></a>
-        <a href="serving/index.html">SSD Serving <span>↗</span></a>
-        <a href="roofline-lab/index.html">Roofline Lab <span>↗</span></a>
+        <a href="batch.html">Batch &amp; IFP</a>
+        <a href="serving/index.html">SSD Serving</a>
+        <a href="roofline-lab/index.html">Roofline Lab</a>
       </div>
     </aside>
     <div id="backdrop" hidden></div>
@@ -30,7 +33,7 @@
       <header>
         <button id="settings" aria-label="설정 열기">☰ 설정</button>
         <span class="crumb">Simulators <span> / </span></span><strong>MoE Inference</strong>
-        <button id="reset"><span aria-hidden="true">↺</span> Reset</button>
+        <button id="reset">Reset</button>
         <button id="share">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <path
@@ -50,9 +53,10 @@
           <button data-view="bench">Calibration</button>
         </nav>
         <main></main>
+        <noscript>이 시뮬레이터는 JavaScript를 사용합니다. 브라우저 설정에서 JavaScript를 허용해 주세요.</noscript>
         <footer>
           Estimated · Unvalidated Alpha
-          <a href="https://arxiv.org/html/2602.11506v5">RooflineDiag · Eq. 1–8 ↗</a>
+          <a href="https://arxiv.org/html/2602.11506v5">RooflineDiag · Eq. 1–8</a>
         </footer>
       </div>
     </div>
@@ -61,6 +65,7 @@
     <script src="diagnosis.js"></script>
     <script src="benchmarks.js"></script>
     <script src="charts.js"></script>
+    <script src="silicon.js"></script>
     <script src="flow.js"></script>
     <script src="dashboard.js"></script>
   </body>

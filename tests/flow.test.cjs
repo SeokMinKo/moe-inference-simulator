@@ -82,3 +82,27 @@ test('L3 service ratios are bounded, cold reads count once, bottlenecks follow r
   assert.equal(flow({ cacheMode: 'cold' }).ssd.gb, 0);
   assert.equal(flow({ cacheMode: 'cold' }, 'prefill').ssd.level, 'high');
 });
+test('L4 board transfer labels partition DRAM and storage traffic in each phase', () => {
+  for (const model of Object.keys(Lab.models)) {
+    for (const [system, device] of Object.entries(Lab.systems)) {
+      for (const cacheMode of ['cold', 'warm', 'prefix', 'turn']) {
+        for (const prompt of [128, 4096, 8192, 131072, 262144]) {
+          for (const batch of [1, 4]) {
+            const v = cfg({ ...device, system, model, cacheMode, prompt, batch });
+            const r = Bench.predict(v);
+            for (const p of [r.prefill, r.decode]) {
+              assert.ok(p.kvReadGB >= 0 && p.kvWriteGB >= 0 && p.weightGB >= 0);
+              close(p.kvReadGB + p.kvWriteGB, p.kvGB);
+              close(p.weightGB + p.kvGB, p.traffic);
+              close(p.events.reduce((sum, event) => sum + event.gb, 0), p.ioGB);
+            }
+          }
+        }
+      }
+    }
+  }
+  const first = Bench.predict(cfg({ prompt: 128, output: 1 }));
+  assert.equal(first.prefill.kvReadGB, 0);
+  assert.ok(first.prefill.kvWriteGB > 0);
+  assert.equal(first.decode.kvReadGB + first.decode.kvWriteGB + first.decode.weightGB, 0);
+});

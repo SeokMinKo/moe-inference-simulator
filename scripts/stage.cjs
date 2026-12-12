@@ -9,6 +9,9 @@ fs.rmSync(site, { recursive: true, force: true });
 fs.mkdirSync(site + '/roofline-lab', { recursive: true });
 for (const name of [
   'index.html',
+  'mark.svg',
+  'silicon.css',
+  'silicon.js',
   'dashboard.css',
   'dashboard.js',
   'charts.js',

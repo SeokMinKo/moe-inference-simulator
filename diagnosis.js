@@ -378,7 +378,7 @@ const Lab = (() => {
     const width = connected ? Math.min(fresh, Math.floor(v.budget / batch)) : fresh;
     const chunks = Math.ceil(fresh / width);
     const whole = path(Math.min(fresh, width) * batch, true);
-    let preKV = 0,
+    let preRead=0,preKV = 0,
       preSeconds = 0;
     const pre = {
       tokens: fresh * batch,
@@ -408,19 +408,21 @@ const Lab = (() => {
         at = start + pos;
       const segment = n === width ? whole : tail;
       const kvGB = batch * (geo.read(at) + (connected ? geo.write(at, n) : geo.size(at + n) - geo.size(at)));
+      preRead+=batch*geo.read(at);
       preKV += kvGB;
       preSeconds += segment.duration(kvGB);
     }
-    const prefill = { ...summarize(pre, preKV, preSeconds), chunks };
+    const prefill = { ...summarize(pre, preKV, preSeconds), kvReadGB:preRead,kvWriteGB:Math.max(0,preKV-preRead),weightGB:pre.weightTraffic,chunks };
     // Aggregate exact step times, including changes of regime inside the request.
     const dec = path(batch, false);
     const gaps = intervals(true);
-    let kvSum = 0,
+    let decRead=0,kvSum = 0,
       decodeTime = 0;
     if (connected) {
       for (let j = 0; j < steps; j++) {
         const at = start + fresh + j;
         const bytes = batch * (geo.read(at) + geo.write(at, 1));
+        decRead+=batch*geo.read(at);
         kvSum += bytes;
         const dt = dec.duration(bytes);
         gaps.add(dt);
@@ -428,6 +430,7 @@ const Lab = (() => {
       }
     } else {
       const mean = start + (steps - 1) / 2;
+      decRead=batch*geo.read(mean)*steps;
       kvSum = batch * (geo.read(mean) + geo.size(1)) * steps;
       decodeTime = dec.duration(kvSum / steps) * steps;
     }
@@ -446,6 +449,9 @@ const Lab = (() => {
           region: '—',
           pressure: prefill.pressure,
         };
+    decode.kvReadGB=steps?decRead/steps:0;
+    decode.kvWriteGB=steps?Math.max(0,(kvSum-decRead)/steps):0;
+    decode.weightGB=steps?dec.weightTraffic:0;
     const timed = connected && allocation.feasible;
     const ttft = timed ? allocation.startupSec + prefill.seconds : null;
     const elapsed = timed ? ttft + decodeTime : null;

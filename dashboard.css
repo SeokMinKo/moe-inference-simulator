@@ -61,7 +61,7 @@ button,
 button:hover,
 .action:hover,
 select:hover {
-  background: #2a2b33;
+  background-color: #2a2b33;
 }
 :focus-visible {
   outline: 2px solid var(--accent);
@@ -1189,4 +1189,33 @@ button:disabled {
   .trace-foot {
     font-size: 11px;
   }
+}
+
+/* On-site reading sizes for the interactive controls and data tables. */
+body {font-size:1rem}
+button, select, input, form label, nav button, .component-head, .component-head b, .metric h3, .labs a, .desc, .action, .sub, table, .flow-meta, .flow-tools button, .segment button, .row select {font-size:.875rem}
+.crumb,header strong,.trace-foot,.legend {font-size:.875rem}
+small, .component small,.metric small,.row small, .timeline .row small, .trace-axis small, footer, .badge, .flow-key, .flow-key summary, .trace-foot output, .gridMaps .row button, form section h3, .labs h3, summary {font-size:.8125rem}
+select{appearance:none; padding-right:1.9rem; background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Cpath d='m3 5 4 4 4-4' fill='none' stroke='%23b9bccb' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); background-repeat:no-repeat; background-position:right .55rem center; background-size:.875rem}
+select:hover {background-color:#2a2b33}
+.row select {padding-right:1.9rem}
+.labs a {justify-content:flex-start}
+nav {flex-wrap:wrap;row-gap:.1rem}
+.metric .value {overflow-wrap:anywhere}
+.component-head,.flow-title {flex-wrap:wrap}
+@media (max-width:1100px){
+  .component-head,.component-head b, .legend, .sub,.flow-meta, .trace-foot,.row small,.metric small, .flow-key,.component small,.trace-axis small {font-size:.75rem}
+  .component-head {column-gap:4px}
+  nav {column-gap:1rem}
+  .metric h3 {font-size:.8125rem}
+}
+@media (max-width:570px){
+  .flow-tools button,.segment button,.metric h3 {font-size:.8125rem}
+  nav{gap:.125rem;justify-content:space-between}
+  nav button{font-size:.75rem;min-height:2.5rem}
+  .flow-key {column-gap:.66rem}
+  .flow-title {row-gap:8px}
+  .trace-stats{grid-template-columns:repeat(auto-fit,minmax(6rem,1fr))}
+  .trace-stats strong {overflow-wrap:anywhere}
+  input, select {font-size:1rem}
 }

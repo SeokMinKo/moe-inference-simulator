@@ -33,59 +33,8 @@ const Signals = (() => {
   };
   const icon = (k) =>
     `<svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="${icons[k]}"/></svg>`;
-  const title = { ssd: 'SSD', dram: 'DRAM', compute: 'Compute' };
-  function block(key, label, value, note, resource) {
-    const side = resource ? `<b>${percentage(resource.share)}</b>` : '';
-    return `<div class="component ${key}" data-part="${key}" data-level="${resource?.level || 'neutral'}">
- <div class="component-head">${icon(key)}<span>${label}</span>${side}</div>
- <strong>${value}</strong><small>${note}</small>
- ${resource ? `<div class="loadbar"><i style="width:${100 * resource.share}%"></i></div>` : ''}</div>`;
-  }
-  function diagram(v, r, phase, paused) {
-    const stage = r.decode.absent ? 'prefill' : phase;
-    const p = r[stage],
-      isPP = stage === 'prefill',
-      f = Lab.flow(v, r, stage);
-    const heading = `<div class="row flow-title"><h2>${icon('flow')}System flow</h2>
- <div class="flow-tools"><div class="segment">${['prefill', 'decode'].map((k) => `<button data-phase="${k}" aria-pressed="${stage === k}" ${r[k].absent ? 'disabled' : ''}>${k === 'prefill' ? 'Prefill' : 'Decode'}</button>`).join('')}</div>
- <button id="motion" aria-pressed="${paused}" aria-label="흐름 일시정지" title="${paused ? '재생' : '일시정지'}" ${f ? '' : 'disabled'}>${icon(paused ? 'play' : 'pause')}</button></div></div>`;
-    if (!f)
-      return `<section class="panel" id="system-flow">${heading}<p class="desc">실행할 메모리가 부족해 데이터 흐름과 자원별 시간을 계산할 수 없습니다.</p></section>`;
-    const sw = r.connected ? 'Fixed batch' : p.calibrated ? Bench.engines[v.engine] : 'Roofline only';
-    const cache = { cold: 'Cold', warm: 'Warm', prefix: 'Prefix', turn: 'Multi-turn' }[v.cacheMode];
-    const step = isPP ? (r.startupGB ? 'Load + Prefill' : 'Prefill') : 'Decode step';
-    const system = Lab.systems[v.system];
-    const routing = isPP ? `${fmt(r.prefill.chunks)} chunks` : `Top-${r.m.active} · Batch ${v.batch}`;
-    const wire = (key, level = 'neutral', active = true) =>
-      `<div aria-hidden="true" class="wire ${key} ${active ? 'active' : ''}" data-level="${level}"><i></i></div>`;
-    const load = isPP ? r.startupGB : 0;
-    const read = (kind) => p.events.find((e) => e.kind === kind)?.gb || 0;
-    const readText = f.ssd.gb ? `${bytes(f.ssd.gb)} read` : 'No reads';
-    const power = fmt(p.work >= 1000 ? p.work / 1000 : p.work) + (p.work >= 1000 ? ' TOP' : ' GOP');
-    const hardware = (key, value, spec) =>
-      block(key, title[key], value, `${spec} · ${duration(f[key].time)}`, f[key]);
-    return `<section class="panel system-flow ${paused ? 'paused' : ''}" id="system-flow">
- ${heading}
- <div class="flow-meta"><span>${system.name}${['memory', 'peak', 'bw'].some((k) => system[k] !== v[k]) ? ' · custom' : ''}　/　${step} · ${duration(f.seconds)}</span>
- <span class="bottleneck" data-level="${f[f.dominant].level}">주요 병목 · ${title[f.dominant]} ${percentage(f[f.dominant].share)}</span></div>
- <div class="circuit">
- ${block('runtime', 'Runtime', sw, r.connected ? `${cache} · ${fmt(r.fresh)} new tokens` : `Depth ${fmt(r.start)} · B${v.batch}`)}
- ${wire('dispatch')}
- ${block('router', 'MoE router', `${p.union} / ${r.m.experts} experts`, routing + (isPP ? ' · peak union' : ' · per layer'))}
- ${wire('fetch')}
- ${block('output', 'Output', isPP ? (r.connected ? 'First token' : 'Prompt processed') : fmt(p.tps / v.batch, 2) + ' tok/s', isPP ? fmt(p.tokens) + ' input tokens' : `${duration(f.seconds)} · per request`)}
- ${wire('emit')}
- ${hardware('ssd', readText, fmt(v.ssdBW) + ' GB/s · QD ' + v.qd)}
- ${wire('feed', f.ssd.level, f.ssd.gb > 0)}
- ${hardware('dram', bytes(p.traffic) + ' R/W', fmt(v.memory) + ' GB · ' + fmt(v.bw) + ' GB/s')}
- ${wire('transfer', f.dram.level)}
- ${hardware('compute', power, fmt(v.peak) + ' TOPS')}
- </div>
- <div class="flow-key"><span data-level="high">높음 ≥70%</span><span data-level="medium">중간 30–70% 미만</span><span data-level="low">낮음 &lt;30%</span><span data-level="idle">유휴</span>
- <details><summary>전송량과 계산 근거</summary>
- <div>SSD · 적재 ${bytes(load)}, expert ${bytes(read('expert-demand-read'))}, PLE ${bytes(read('ple-read'))}. DRAM · 가중치 등 ${bytes(p.traffic - p.kvGB)}, KV ${bytes(p.kvGB)} (${v.kvFormat.toUpperCase()}).</div>
- <div>각 자원에 필요한 시간을 ${step} 시간으로 나눈 추정치입니다. 연산과 DRAM 전송은 겹칠 수 있어 비율의 합이 100%를 넘을 수 있습니다. 화살표는 논리적 이동 방향이며 점의 속도는 대역폭과 무관합니다. ${p.calibrated ? '전체 시간에 엔진 보간을 반영했으며 미설명 시간은 자원에 배분하지 않습니다.' : ''}</div></details></div>
- </section>`;
+  function diagram(v,r,phase,paused){
+    return Board.render(v,r,phase,paused,{bytes,duration,fmt,percentage,icon});
   }
 
   // Retain both extrema in each display bucket. CSV, cursor and quantiles
@@ -127,7 +76,7 @@ const Signals = (() => {
     const stat = (label, x) => `<div><small>${label}</small><strong>${fmt(x, digits)}</strong></div>`;
     return `<section class="panel trace" id="itl">
  <div class="row flow-title"><h2>${icon('clock')}Inter-token latency <small>ms</small></h2>
- <div class="flow-tools"><button id="zoom" aria-pressed="${zoom}" ${span ? '' : 'disabled'}>${zoom ? '원래 축' : '확대'}</button><button id="itl-download">CSV ↓</button></div></div>
+ <div class="flow-tools"><button id="zoom" aria-pressed="${zoom}" ${span ? '' : 'disabled'}>${zoom ? '원래 축' : '확대'}</button><button id="itl-download">CSV 저장</button></div></div>
  <div class="trace-stats">${stat('Mean', t.mean)}${stat('P50', t.p50)}${stat('P95', t.p95)}${stat('P99', t.p99)}${stat('Max', t.max)}</div>
  <div class="trace-view"><div class="trace-axis"><small>${fmt(hi, digits)}</small><small>${fmt(lo, digits)}</small></div>
  <div class="trace-line">
