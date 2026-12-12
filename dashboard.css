@@ -1317,3 +1317,30 @@ main .panel{scroll-margin-top:180px}
  header button,#settings{padding-inline:5px}
  .kpis .metric h3{min-height:1.4em}
 }
+
+/* Experiment history, resource attribution and configurable comparisons */
+.attention,#compat{display:block;color:var(--amber);line-height:1.65;overflow-wrap:anywhere}
+#compat[hidden],input[type=hidden],#fio-files[hidden]{display:none!important}
+.metrics-pick{display:flex;flex-wrap:wrap;gap:8px 15px;margin:10px 0 16px}
+.metrics-pick label{display:flex;align-items:center;gap:5px;line-height:1.5;font-size:13px;cursor:pointer}
+.metrics-pick input{display:inline-block;margin:0;min-height:16px;width:16px;height:16px;accent-color:#8076ee}
+#stats-table td:first-child,#stats-table th:first-child{position:sticky;left:0;z-index:1;background:var(--panel,#191a21);max-width:210px;overflow-wrap:anywhere;white-space:normal}
+.archive{justify-content:flex-end;margin:2px 0 12px;gap:8px;flex-wrap:wrap}
+.archive small{margin-left:auto}
+.advice{border-top:1px solid var(--line);padding-top:10px}
+.advice h3{font-size:15px;margin:15px 0 8px}
+.advice details{max-width:270px;white-space:normal;line-height:1.7}
+#fio-state,#stress-report{overflow-wrap:anywhere;line-height:1.65}
+#stress-report{color:var(--mint);font-size:13px}
+#controls .helper{font-size:12px;line-height:1.6}
+#controls details .tools{display:flex;gap:6px;flex-wrap:wrap}
+#controls details .tools button{font-size:12px;padding:6px}
+main .tools{flex-wrap:wrap}
+@media(max-width:650px){
+ .metrics-pick{display:grid;grid-template-columns:1fr 1fr}
+ .metrics-pick label{min-height:32px}
+ #stats-table td:first-child{max-width:118px;min-width:98px}
+ .archive{justify-content:flex-start}
+ .archive small{margin-left:0}
+ .advice details{max-width:155px}
+}

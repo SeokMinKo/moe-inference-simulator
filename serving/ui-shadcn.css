@@ -566,3 +566,20 @@ button:disabled { cursor: not-allowed; opacity: .48; }
   #actionToolbar .toolbarGroup:first-child .primaryAction { grid-column: auto; }
   #actionToolbar .toolbarGroup button { padding-inline: 5px; white-space: normal; word-break: keep-all; }
 }
+
+.lb-closed{display:none!important}
+.labBridge{margin:14px 0 18px;line-height:1.65;scroll-margin-top:15px}
+.labBridge h2{font-size:18px;margin:0}
+.labBridge .lb-head,.labBridge .lb-fields{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
+.labBridge .lb-fields{justify-content:flex-start;align-items:flex-end;margin:14px 0}
+.labBridge .lb-fields label{font-size:12px;flex:0 1 144px;min-width:0}
+.labBridge .lb-fields input{display:block;width:100%;min-height:38px}
+.labBridge .lb-fields button{min-height:38px;width:auto;padding:7px 14px}
+.labBridge a[href],.labBridge .lb-metrics b{color:var(--a);text-decoration:underline;cursor:pointer}
+.labBridge .lb-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px}
+.labBridge .lb-metrics div{padding:12px;border:1px solid var(--l);border-radius:8px;font-size:12px}
+.labBridge .lb-metrics b{display:block;font-size:18px;text-decoration:none;cursor:default}
+.labBridge .lb-table{overflow:auto;max-height:370px;margin:12px 0}
+.labBridge th,.labBridge td{text-align:left;white-space:normal;min-width:85px;word-break:keep-all}
+.labBridge .lb-delta{border-left:3px solid var(--a);padding:4px 14px}
+.labBridge [hidden]{display:none!important}

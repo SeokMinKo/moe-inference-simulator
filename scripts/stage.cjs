@@ -16,6 +16,9 @@ for (const name of [
   'dashboard.js',
   'experiments.js',
   'planner.js',
+  'io-profile.js',
+  'lab-panels.js',
+  'lab-bridge.js',
   'charts.js',
   'flow.js',
   'diagnosis.js',
@@ -30,6 +33,8 @@ for (const name of [
 ]) {
   fs.writeFileSync(site + '/' + name, execFileSync('git', ['show', commit + ':' + name]));
 }
+const entry=site+'/index.html';
+fs.writeFileSync(entry,fs.readFileSync(entry,'utf8').replace('name="lab-build" content="development"','name="lab-build" content="'+commit+'"'));
 fs.cpSync('serving/dist', site + '/serving', { recursive: true });
 fs.writeFileSync(site + '/.nojekyll', '');
 console.log('Staged ' + commit + ' in ' + site);

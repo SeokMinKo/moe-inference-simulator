@@ -235,3 +235,17 @@ if (typeof location !== 'undefined' && location.search) {
   }
   importLabScenario(location.search);
 }
+
+// This optional adapter is served by the parent distribution only for explicit handoffs.
+if (typeof location !== 'undefined' && location.search) {
+  const handoff = new URLSearchParams(location.search);
+  if (handoff.get('common') === '1' && handoff.has('fromLab')) {
+    const script = document.createElement('script');
+    script.src = '../lab-bridge.js';
+    script.onerror = () => {
+      $('warn').hidden = false;
+      $('warn').textContent = '통합 모델을 불러오지 못했습니다. 아래는 Colibri 별도 정책입니다.';
+    };
+    document.body.appendChild(script);
+  }
+}

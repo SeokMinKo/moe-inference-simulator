@@ -61,7 +61,7 @@
         budget: 'Token budget',
       },
     ],
-    ['Hardware', { memory: 'Memory · GB', bw: 'BW · GB/s', peak: 'Peak · TOPS', workspace: 'Reserve · GB' }],
+    ['Hardware', { memory: 'Memory · GB', bw: 'BW · GB/s', peak: 'Peak · TOPS', workspace: 'Reserve · GB',watts:'평균 소비전력 · W (0 미입력)' }],
     [
       'Storage & routing',
       { ssdBW: 'SSD · GB/s', lat: 'Latency · µs', qd: 'Queue depth', sharing: 'Expert overlap',
@@ -79,7 +79,7 @@
           const step = ['batch', 'depth', 'prompt', 'output', 'qd', 'clients', 'budget', 'layers', 'experts', 'topK', 'repick', 'seed'].includes(k)
             ? 1
             : 'any';
-          return `<label class="${['model', 'system', 'engine', 'sharing', 'mode', 'profile', 'cacheMode', 'budget'].includes(k) ? 'wide' : ''}">${title}${
+          return `<label class="${['model', 'system', 'engine', 'sharing', 'mode', 'profile', 'cacheMode', 'budget','watts'].includes(k) ? 'wide' : ''}">${title}${
             options[k]
               ? select(k, defaults[k])
               : `<input type="number" required id="${k}" min="${min}" max="${max}" step="${step}">`
@@ -89,6 +89,14 @@
       return `<section>${i === 3 ? `<details><summary>${name}</summary>` : `<h3>${name}</h3>`}<div class="fields">${controls}</div>${i === 3 ? '</details>' : ''}</section>`;
     })
     .join('');
+  form.insertAdjacentHTML('beforeend','<input id="curve" type="hidden">');
+  by('ssdBW').closest('details').querySelector('summary').insertAdjacentHTML('afterend',
+    '<label>저장장치 시나리오<select id="drive"><option value="">직접 입력</option>'+
+    Object.keys(IoProfile.drives).map(k=>'<option>'+k+'</option>').join('')+
+    '</select></label><label>I/O 경로 · QD 예시<select id="io-path"><option value="">직접 입력</option>'+
+    Object.entries(IoProfile.paths).map(([k,n])=>'<option value="'+k+'">'+k+' · QD '+n+'</option>').join('')+
+    '</select></label><p class="helper">세대별 예시이며 제품 사양이 아닙니다. 경로는 QD만 변경합니다. fio는 실제 읽기 대역폭에 장치 상한을 적용합니다.</p>'+
+    '<div class="tools"><button type="button" id="fio-load">fio JSON 불러오기</button><button type="button" id="fio-clear">해제</button></div><input type="file" hidden multiple accept=".json" id="fio-files"><p id="fio-state" class="helper"></p>');
   const customForm=by('totalB').closest('section');
   form.children[0].after(customForm);
   customForm.querySelector('h3').insertAdjacentHTML('afterend',
@@ -125,6 +133,9 @@
   const modelName = (key) => options.model[key];
   const phaseName = (k) => (k === 'decode' ? 'Decode' : 'Prefill');
   const phases = ['prefill', 'decode'];
+  const panels=insightPanels({num,table,tr,panel,info,escape:presetHtml,pct});
+  const build=document.querySelector('meta[name="lab-build"]').content;
+  const engine=X.version+' @ '+build.slice(0,10);
   function timeline(v, r) {
     const timing = (n) => (n == null ? '—' : n < 1 ? num(n * 1000, 2) + ' ms' : num(n, 3) + ' s');
     const pctElapsed = (s) => (r.elapsed ? (100 * s) / r.elapsed : 0);
@@ -255,7 +266,7 @@
       `<small>${v.clients} clients · ${v.batch} slots · ${num(v.budget)} tokens/step</small>`,
       info(
         '동시에 도착한 요청을 빈 슬롯에 배정합니다. Decode를 먼저 실행하고 남는 토큰 예산으로 Prefill을 처리합니다. 설정의 Workload에서 Concurrency와 Token budget을 변경할 수 있습니다.',
-      ) + values,
+      ) + (s.tps&&v.model==='custom'?info('요청별 첫 선택 포함 갱신 '+s.refreshes+'회 · 각 요청의 Decode 시작을 기준으로 독립 집계합니다.'): '') + values,
     );
   }
 
@@ -266,9 +277,9 @@
     const offload = data.find((x) => x.ssdBW > 0);
     const transition = data.find((x) => x.bound === 'SSD');
     const hint = transition
-      ? `비교한 조건 중 Batch ${transition.batch}에서 처음으로 SSD 대기가 Decode step의 절반을 넘습니다.`
+      ? `비교한 조건 중 Batch ${transition.batch}에서 처음으로 노출된 SSD 대기가 가장 큽니다.`
       : offload
-        ? `Batch ${offload.batch}에서 SSD 읽기가 발생하지만 비교 구간에서 대기 비중은 50% 이하입니다.`
+        ? `Batch ${offload.batch}에서 SSD 읽기가 발생하지만 비교 구간에서 노출된 대기가 최대 병목인 행은 없습니다.`
         : data.some((x) => x.tps !== null)
           ? '실행 가능한 배치에서 Decode 중 SSD 읽기가 없습니다.'
           : '실행 가능한 Decode 구간이 없습니다.';
@@ -386,7 +397,7 @@
     return (
       Signals.diagram(v, r, phase, paused) +
       (r.connected ? timeline(v, r) : '') +
-      latencyPanel(v,r) +
+      panels.sensitivity(v,r)+latencyPanel(v,r)+panels.tails(v,r) +
       (v.prompt >= 131072
         ? info(
             '장문 추정에는 단계별 KV 전송과 메모리 예약을 포함합니다. Attention score와 softmax의 추가 연산, 커널 오버헤드는 제외하므로 실제 Prefill 시간이 더 길 수 있습니다.',
@@ -406,7 +417,7 @@
         ? `<small>${options.cacheMode[v.cacheMode]} · ${r.prefill.chunks} chunks</small>`
         : '<small>Benchmark · Independent phases</small>',
       table(
-        ['Phase', 'Expert read · MB', 'PLE read · MB', 'Wait · ms', 'DRAM read/write · GB', '전체 tok/s'],
+        ['Phase', 'Expert read · MB', 'PLE read · MB', 'Service · ms','노출 대기 · ms', 'DRAM read/write · GB', '전체 tok/s'],
         phases
           .map((k) => {
             const p = r[k],
@@ -419,6 +430,7 @@
               read('expert-demand-read'),
               read('ple-read'),
               r.feasible && !p.absent ? num(p.ioMs, 4) : '—',
+              r.feasible&&!p.absent?num(p.exposedSec*1000,4):'—',
               num(p.traffic, 3),
               num(p.tps),
             ]);
@@ -451,16 +463,7 @@
     const action = v.output<=1024 ? '<a id="handoff" class="action" href="'+advancedURL('serving',v,r)+'">Open SSD Serving</a>' :
       '<small>Colibri 한도 · 출력 1,024 이하</small>';
     return (
-      allocation + serviceDetail(v,r) +
-      io +
-      sweep +
-      panel(
-        'Colibri · Event simulation',
-        action,
-        info(
-          'SSD Serving에는 토폴로지·용량·대역폭·지연·요청 길이를 전달합니다. Batch는 동시 요청 수로 전달합니다. Colibri는 PLE 상주, 평균 KV 크기, 별도 연산·캐시 정책을 사용합니다. 고정 배치, Repick, 사용자 지정 I/O 가정은 전환되지 않습니다.',
-        ),
-      )
+      allocation + panels.transfer(v,r,action) + panels.burst(v,r) + serviceDetail(v,r) + io + sweep
     );
   }
 
@@ -576,6 +579,7 @@
   }
   function render() {
     stopPlan();
+    if(stressWorker){stressWorker.terminate();stressWorker=null;}
     visibility();
     const v = { ...defaults, pressure };
     for (const key of Object.keys(defaults)) {
@@ -608,6 +612,15 @@
     by('error').hidden = true;
     by('share').disabled = by('save-case').disabled = by('pin').disabled = false;
     last = v;
+    by('fio-state').textContent=v.curve?'fio 측정점 '+IoProfile.decode(v.curve).length+'개 · log₂(BS·QD) 축에서 가까운 점 사용':'fio 미적용';
+    by('fio-clear').disabled=!v.curve;
+    const compatible=k=>k.startsWith('UFS')===(v.system==='edge');
+    for(const opt of by('drive').options)opt.hidden=!!opt.value&&!compatible(opt.value);
+    by('drive').value=v.curve||v.randomBW?'':Object.keys(IoProfile.drives).find(k=>compatible(k)&&IoProfile.drives[k].every((n,i)=>n===[v.ssdBW,v.lat,v.qd,v.readKB][i]))||'';
+    by('io-path').value=selectedPath&&IoProfile.paths[selectedPath]===v.qd?selectedPath:'';
+    const fixed=r.trunk+r.table+v.workspace+3.8;
+    by('compat').textContent=fixed>v.memory*.97?'Colibri 용량 부족 예상 · 고정 '+num(fixed)+' GB. '+(r.feasible?'통합 모델 사용 가능':'통합 모델도 용량 부족'):'';
+    by('compat').hidden=fixed<=v.memory*.97;
     by('undo').disabled = !historyStack.length;
     by('count').textContent = saved.length || '';
     by('system').selectedOptions[0].textContent=Lab.systemName(v);
@@ -637,7 +650,8 @@
             : view === 'storage'
               ? storage(v, r)
               : overview(v, r);
-    if(view!=='bench')main.insertAdjacentHTML('afterbegin',capacityHint(v,r));
+    if(view==='overview'||view==='storage')main.insertAdjacentHTML('beforeend',summaryTools());
+    if(view!=='bench')main.insertAdjacentHTML('afterbegin',archiveNotice()+capacityHint(v,r));
     if(v.system==='edge') {
       const walker=document.createTreeWalker(main,NodeFilter.SHOW_TEXT);
       while(walker.nextNode()){
@@ -730,12 +744,12 @@
     const frequency=r.windowed?Math.ceil(r.steps/v.repick)/r.steps:1;
     return panel('Decode · '+X.device(v)+' I/O',`<small>한 step 평균 · ${v.batch}개 요청</small>`,
       `<div class="facts">${[
-        ['전송 대역폭',num(rate,4)+' GB/s'],['설정 BW 대비',pct(rate/v.ssdBW)],['I/O 필요 시간',pct(p.ioMs/1000/p.seconds)],
+        ['전송 대역폭',num(rate,4)+' GB/s'],['설정 BW 대비',pct(rate/v.ssdBW)],['노출 대기 비율',pct(p.exposedSec/p.seconds)],
         ['읽기 요청',num(p.requests,2)+' 회'],['처리량',num(p.requests/p.seconds,1)+' IOPS'],['평균 요청 크기',p.requests?num(p.ioGB*1e6/p.requests)+' KB':'—'],
         ['설정 QD',v.qd],['동시 요청 수 추정',p.waves?num(p.requests/p.waves):'—'],['Expert 적중 추정',pct(Math.max(0,1-miss/(selections*frequency)))],
         ['Expert 읽기',num(miss*1000,4)+' MB'],['PLE 읽기',num((p.ioGB-miss)*1000,4)+' MB'],['I/O 서비스',num(p.ioMs,3)+' ms']
       ].map(([k,n])=>`<div><small>${k}</small><b>${n}</b></div>`).join('')}</div>`+
-      info(`시작 적재는 순차 ${num(Math.min(v.ssdBW,v.bw))} GB/s, Expert·PLE는 ${num(Math.min(v.ssdBW,v.randomBW||v.ssdBW,v.bw))} GB/s를 가정합니다. 동시 요청 수는 명령 수 ÷ 처리 차수로 근사합니다. 실제 Outstanding QD는 측정하지 않습니다. Expert hit는 메모리에 들어가는 양을 넘을 수 없습니다.`)+
+      info(`시작 적재는 순차 ${num(Math.min(v.ssdBW,v.bw))} GB/s, Expert·PLE의 대역폭 상한은 ${num(Math.min(v.ssdBW,v.randomBW||v.ssdBW,v.bw))} GB/s입니다.${v.curve?' fio 측정 대역폭이 이보다 낮으면 측정값을 적용합니다.':''} 동시 요청 수는 명령 수 ÷ 처리 차수로 근사합니다. 실제 Outstanding QD는 측정하지 않습니다. Expert hit는 메모리에 들어가는 양을 넘을 수 없습니다.`)+
       info(`연산·메모리와 I/O 중 짧은 시간의 ${num(v.overlap*v.prefetch/100)}%를 숨깁니다. 설정한 중첩 비율 × 프리페치 적시 도착률로 계산하며 오예측에 따른 추가 바이트는 제외합니다.`));
   }
   let traceResult,eventsOn=params.get('trace')==='events';
@@ -773,7 +787,7 @@
   }
 
 
-  let last,editKey,noticeTimer,planWorker,planRows=[],saved=[],baseline=null;
+  let stressWorker,selectedPath,last,editKey,noticeTimer,planWorker,planRows=[],saved=[],baseline=null;
   const historyStack=[],storeKey='inference-lab.cases.v1';
   function notify(msg){
     clearTimeout(noticeTimer);by('notice').hidden=false;by('notice').textContent=msg;
@@ -790,7 +804,90 @@
     fill(v); render();window.scrollTo(0,0);
   }
   by('undo').onclick=()=>{if(historyStack.length)restore(historyStack.pop(),view);};
+  const indicators={
+    ttft:['첫 토큰 · s',3],per:['요청당 tok/s',2],all:['전체 tok/s',2],elapsed:['E2E · s',3],end:['E2E 전체 tok/s',2],
+    io:['MB/step',4],p95:['P95 ms',3],p99:['P99 ms',3],max:['Max ms',3],count:['선택 횟수',0],hit:['Expert hit %',2],
+    peak1:['1ms GB/s',3],peak10:['10ms GB/s',3],peak100:['100ms GB/s',3],burst:['MB/선택',3],
+    preGB:['Prefill GB',4],decGB:['Decode GB',4],read:['총 읽기 GB',4],free:['여유 GB',3],energy:['에너지 J',3]
+  };
+  const selected=new Set(['ttft','per','all','elapsed','end','io','p99','max','burst','read']);
+  let session=false,sourceBuild=params.get('engineBuild'),savedPlan=null,cachedPlan=null,replay=null,archiveSource=null;
+  function clean(v){
+    const a=Object.fromEntries(Object.entries(defaults).map(([k,d])=>[k,v[k]??d]));
+    for(const k of Object.keys(a))if(typeof a[k]!==typeof defaults[k])throw Error('잘못된 실험 설정');
+    Lab.diagnose(a,false);return a;
+  }
+  const metricSnapshot=v=>{const p=X.point(v);delete p.v;return {...p,version:engine};};
+  const summaryTools=()=>'<div class="tools archive"><button id="save-json">실험 JSON 저장</button><button id="open-json">JSON 열기</button>'+
+    (view==='compare'?'<button id="copy-set">비교 링크 복사</button>':'')+
+    '<small>'+engine+'</small></div>';
+  function saveFile(name,content){
+    const a=document.createElement('a');
+    a.href=URL.createObjectURL(new Blob([content],{type:'application/json'}));a.download=name;a.click();
+    setTimeout(()=>URL.revokeObjectURL(a.href),2000);
+  }
+  function exportState(includeRows){
+    const rows=includeRows&&cachedPlan?cachedPlan.rows.map(p=>{
+      const {v,...point}=p;
+      return {...point,inputs:Object.fromEntries(Object.entries(v).filter(([k,n])=>cachedPlan.base[k]!==n))};
+    }):[];
+    return {schema:'moe-experiment/2',version:engine,commit:build,created:new Date().toISOString(),
+      current:last,result:metricSnapshot(last),trace:eventsOn,screen:view,saved,baseline,columns:[...selected],
+      plan:recipe(),rows,advice:includeRows?cachedPlan?.advice:undefined};
+  }
+  function settingsFor(raw){
+    const s={...initialSpec};
+    for(const k of Object.keys(s)){
+      const x=raw?.[k]??s[k];
+      if(typeof x!==typeof s[k]||String(x).length>1100)throw Error('탐색 조건을 확인하세요.');
+      s[k]=x;
+    }
+    if(!['goal','axis'].includes(s.mode)||!Object.hasOwn(X.axes,s.axis))throw Error('지원하지 않는 탐색 항목');
+    return s;
+  }
+  function recipe(){return {spec:{...spec},base:savedPlan,run:!!savedPlan};}
+  function readRecipe(data){
+    const s=settingsFor(data?.spec);
+    const base=data?.run?clean(data.base):null;
+    Object.assign(spec,s);savedPlan=base;cachedPlan=null;replay=base;
+  }
+  function fileSet(data){
+    if(data.schema!=='moe-experiment/2'||!Array.isArray(data.saved)||data.saved.length>50||!Array.isArray(data.rows)||data.rows.length>2048)
+      throw Error('지원하지 않는 실험 파일입니다.');
+    const current=clean(data.current);
+    const items=data.saved.map(t=>({v:clean(t.v),name:String(t.name).slice(0,64),snapshot:t.snapshot,trace:!!t.trace,recipe:t.recipe}));
+    readRecipe(data.plan);
+    saved=items;baseline=Number.isInteger(data.baseline)&&saved[data.baseline]?data.baseline:(saved.length?0:null);
+    session=true;archiveSource=data;sourceBuild=String(data.version).slice(0,64);
+    if(Array.isArray(data.columns)){
+      selected.clear();for(const k of Object.keys(indicators))if(data.columns.includes(k))selected.add(k);
+    }
+    eventsOn=!!data.trace;historyStack.length=0;
+    restore(current,['storage','overview','compare','design','workloads','scaling'].includes(data.screen)?data.screen:'compare');
+  }
+  function archiveNotice(){
+    const version=sourceBuild&&engine!==sourceBuild?'저장 당시 '+escape(String(sourceBuild).slice(0,64))+' · 현재 '+engine+'로 재계산했습니다. ':'';
+    if(!version&&!session)return '';
+    return '<div class="panel attention">'+version+(session?'가져온 사본에서 작업 중입니다. 이 브라우저의 기존 실험은 유지됩니다. 변경분은 JSON으로 저장하세요. <button id="exit-session">내 실험으로</button>':'')+
+      (archiveSource?'<details><summary>저장 당시 결과 · 탐색 '+archiveSource.rows.length+'개</summary><p>요청당 '+num(archiveSource.result?.per)+' tok/s · TTFT '+num(archiveSource.result?.ttft,3)+' s</p>'+
+      table(['탐색 입력','요청당 tok/s','TTFT · s','목표'],archiveSource.rows.slice(0,64).map(r=>tr([escape(JSON.stringify(r?.inputs||{}).slice(0,135)),num(r?.per),num(r?.ttft,3),r?.pass?'충족':'—'])).join(''))+'</details>':'')+'</div>';
+  }
+  function columns(rows){
+    const keys=Object.keys(indicators).filter(k=>selected.has(k));
+    return table(['실험','Decode 근거',...keys.map(k=>indicators[k][0]),'병목'],
+      rows.map((p,i)=>tr([escape(p.name),p.source,...keys.map(k=>num(p[k],indicators[k][1])),p.bound],i===baseline?'selected':'')).join(''));
+  }
+  const openJson=document.createElement('input');openJson.id='experiment-file';openJson.type='file';openJson.accept='.json';openJson.hidden=true;
+  document.body.appendChild(openJson);
+  openJson.onchange=async()=>{
+    const f=openJson.files[0];openJson.value='';if(!f)return;
+    try{
+      if(f.size>12000000)throw Error('최대 12 MB까지 지원합니다.');
+      const data=JSON.parse(await f.text());fileSet(data);
+    }catch{notify('불러올 수 없습니다. 실험 JSON 형식·버전·크기를 확인하세요.');}
+  };
   function persist(){
+    if(session){notify('가져온 사본에 적용했습니다. JSON으로 내보내세요.');return false;}
     try{localStorage.setItem(storeKey,JSON.stringify({saved,baseline}));return true;}
     catch{notify('저장 공간을 사용할 수 없어 이번 세션에서만 유지됩니다.');return false;}
   }
@@ -800,15 +897,15 @@
       try{
         const v=Object.fromEntries(Object.entries(defaults).map(([k,d])=>[k,item.v[k]??d]));
         if(Object.entries(v).some(([k,n])=>typeof n!==typeof defaults[k]))continue;
-        X.point(v);saved.push({name:String(item.name).slice(0,64),v});
+        X.point(v);saved.push({name:String(item.name).slice(0,64),v,snapshot:item.snapshot,recipe:item.recipe,trace:!!item.trace});
       }catch{}
     }
     if(Number.isInteger(data.baseline)&&saved[data.baseline])baseline=data.baseline;
   }catch{}
-  const suggestName=v=>[X.title(v),v.memory+'GB',X.device(v)+' '+v.ssdBW,'B'+v.batch].join(' · ');
+  const suggestName=v=>[X.title(v),v.memory+'GB',X.device(v)+' '+v.ssdBW,'B'+v.batch,...(v.model==='custom'?['R'+v.repick]:[])].join(' · ');
   function saveCase(v,name,pin=false){
     if(saved.length>=50){notify('최대 50개까지 저장할 수 있습니다. 비교 탭에서 정리하세요.');return;}
-    saved.push({name,v:{...v}});
+    saved.push({name,v:{...v},trace:eventsOn,snapshot:metricSnapshot(v),recipe:view==='design'||cachedPlan?.rows.some(p=>p.v===v||JSON.stringify(p.v)===JSON.stringify(v))?recipe():undefined});
     if(pin || baseline===null)baseline=saved.length-1;
     if(persist())notify((pin?'기준 실험':'실험')+'을 저장했습니다.');
     by('count').textContent=saved.length;
@@ -835,7 +932,7 @@
     const rows=cases(v),ref=rows[baseline]||rows.at(-1);
     const max=Math.max(0.001,...rows.map(p=>p.per||0));
     const changes=(p)=>Object.keys(defaults).filter(k=>k!=='pressure'&&p.v[k]!==ref.v[k])
-        .map(k=>`${k} ${escape(ref.v[k])} → ${escape(p.v[k])}`).join(' · ');
+        .map(k=>k==='curve'?'fio 데이터 변경':`${k} ${escape(ref.v[k])} → ${escape(p.v[k])}`).join(' · ');
     const chart=rows.map((p,i)=>{
       const delta=p.per&&ref.per?(p.per/ref.per-1)*100:null;
       const label=delta===null?'—':(delta>0?'+':'')+num(delta,1)+'%';
@@ -843,11 +940,13 @@
         <span class="comparison-bar"><i style="width:${100*(p.per||0)/max}%"></i></span>
         <strong>${num(p.per)}</strong><span>${i===baseline?'기준':label}</span>
         <div class="tools">${saved[i]?`<button data-load="${i}">복원</button><button data-base="${i}" ${i===baseline?'disabled':''}>기준</button><button data-remove="${i}">삭제</button>`:'<button id="save-current">저장</button>'}</div>
+        ${saved[i]?.snapshot?'<small class="changes">저장 당시 '+escape(String(saved[i].snapshot.version))+' · '+num(saved[i].snapshot.per)+' tok/s · TTFT '+num(saved[i].snapshot.ttft,3)+' s · P99 '+num(saved[i].snapshot.p99,3)+' ms</small>':''}
         ${changes(p)?`<small class="changes">${changes(p)}</small>`:''}</div>`;
     }).join('');
-    const stats=table(['실험','Decode 근거','첫 토큰','요청당 tok/s','전체 tok/s','E2E','E2E 전체 tok/s','MB/step','병목'],
-        rows.map((p,i)=>tr([escape(p.name),p.source,num(p.ttft,3),num(p.per),num(p.all),num(p.elapsed,3),num(p.end),num(p.io,4),p.bound],i===baseline?'selected':'')).join(''));
-    return '<div class="cases">'+panel('실험 비교 · 요청당 Decode','<button id="export-cases">CSV 내보내기</button>',
+    const stats='<div class="metrics-pick">'+Object.entries(indicators).map(([key,[label]])=>
+      '<label><input type="checkbox" data-column="'+key+'" '+(selected.has(key)?'checked':'')+'>'+label+'</label>').join('')+
+      '</div><div id="stats-table">'+columns(rows)+'</div>'+info('지연은 분석 ITL, 대역폭은 Decode 구간 추정입니다. 에너지는 사용자가 지정한 평균 소비전력 × 전체 시간입니다. 미입력 시 표시하지 않습니다.');
+    return '<div class="cases">'+summaryTools()+info('JSON과 비교 링크는 표에 있는 실험 이름·조건·요약을 포함합니다. 상단 Copy link는 활성 실험을 공유합니다.')+panel('실험 비교 · 요청당 Decode','<button id="export-cases">CSV 내보내기</button>',
       info(saved.length?'단위는 tok/s입니다. 기준과 달라진 입력값을 표시합니다. 이 브라우저에 저장된 실험은 현재 계산식으로 다시 평가합니다.':'상단의 기준 저장을 누른 뒤 왼쪽 설정을 바꾸면 여기에서 변화를 비교할 수 있습니다.')+chart)+
       panel('조건별 지표','<small>시간 단위 · s</small>',stats+info('Benchmark는 각 단계를 독립적으로 계산합니다. End-to-End와 혼합 시 계산 근거를 확인하세요.'))+'</div>';
   }
@@ -859,12 +958,14 @@
   }
   const spec={mode:'goal',speed:15,first:2,memory:'8, 12, 16, 20, 24',ssdBW:'1, 2, 3, 4, 5, 6',peak:'15, 30, 45, 60, 90',axis:'memory',
     values:'8, 12, 16, 20, 24, 28, 32, 40, 48, 64, 128'};
-  const series={memory:spec.values,ssdBW:'0.5, 1, 2, 3, 4, 5, 6, 8, 10, 16, 32',peak:'5, 10, 20, 40, 60, 80, 100, 150',
+  const initialSpec={...spec};
+  try{if(params.has('plan'))readRecipe(JSON.parse(params.get('plan')));}catch{notify('잘못된 탐색 설정을 제외했습니다.');}
+  const series={repick:'1, 2, 4, 8, 16, 32, 64, 128',hitPct:'0, 25, 50, 75, 90, 95, 99, 100',overlap:'0, 25, 50, 75, 100',prefetch:'0, 25, 50, 75, 100',memory:spec.values,ssdBW:'0.5, 1, 2, 3, 4, 5, 6, 8, 10, 16, 32',peak:'5, 10, 20, 40, 60, 80, 100, 150',
     bw:'64, 85, 128, 192, 256, 512, 800',qd:'1, 2, 4, 8, 16, 32, 64',lat:'0, 10, 20, 40, 80, 100, 200',batch:'1, 2, 4, 8, 16, 32, 64'};
   function design(v){
     const goal=spec.mode==='goal';
     const field=(key,label,type='text')=>`<label>${label}<input id="plan-${key}" type="${type}" value="${escape(spec[key])}" ${type==='number'?'min="0.00001" step="any"':''}></label>`;
-    return panel('하드웨어 탐색',`<div class="tools"><button data-plan="goal" aria-pressed="${goal}">목표 성능</button><button data-plan="axis" aria-pressed="${!goal}">Sweep</button></div>`,
+    return summaryTools()+panel('하드웨어 탐색',`<div class="tools"><button data-plan="goal" aria-pressed="${goal}">목표 성능</button><button data-plan="axis" aria-pressed="${!goal}">Sweep</button></div>`,
       info(goal?'후보 목록에서 요청당 Decode와 첫 토큰 시간 조건을 동시에 만족하는 조합을 찾습니다. DRAM 용량, 저장장치 대역폭, TOPS 순으로 작은 값을 우선합니다.':'한 번에 한 입력값만 바꿉니다. 나머지는 현재 실험의 설정을 사용합니다.')+
       `<form id="search-grid"><div class="grid-fields">${goal?
         field('speed','요청당 Decode 하한 · tok/s','number')+field('first','첫 토큰 상한 · 초','number')+
@@ -878,13 +979,21 @@
     const search=by('search-grid');
     search.oninput=e=>{
       stopPlan();
+      cachedPlan=savedPlan=replay=null;
       const key=e.target.id.slice(5);
       spec[key]=e.target.type==='number'?Number(e.target.value):e.target.value;
       if(key==='axis')by('plan-values').value=spec.values=series[spec.axis];
+      history.replaceState(null,'','?'+encoded(last));
       by('results').textContent='후보가 변경되었습니다. 다시 실행하세요.';
     };
-    search.onsubmit=e=>{
-      e.preventDefault();stopPlan();
+    search.onsubmit=e=>{e.preventDefault();runPlan(v);};
+    const restoreTable=()=>{
+      planRows=cachedPlan.rows;
+      const changed=JSON.stringify(v)!==JSON.stringify(cachedPlan.base);
+      by('results').innerHTML=(changed?'<p class="attention">이전 탐색 결과를 유지했습니다. 현재 조건을 기준으로 다시 계산하려면 위에서 실행하세요.</p>':'')+cachedPlan.html;
+    };
+    function runPlan(v){
+      stopPlan();cachedPlan=savedPlan=null;
       const out=by('results');
       out.textContent='계산 중…';
       const worker=planWorker=new Worker('planner.js');
@@ -894,6 +1003,7 @@
         stopPlan();
         if(data.error){out.textContent=data.error;return;}
         const {rows,goal,best}=data;
+        savedPlan={...v};
         planRows=rows;
         const max=Math.max(...rows.map(x=>x.per||0),0.001);
         const count=rows.filter(x=>x.pass).length;
@@ -915,9 +1025,14 @@
                 secs(p.ttft),secs(p.elapsed),num(p.io,3),p.feasible?p.bound:'용량 부족',
                 `<button data-result="${i}">적용</button> <button data-add="${i}">저장</button>`],i===recommended?'selected':'');
             }).join(''))+info(`입력한 후보만 비교합니다. 연속 범위의 최솟값이나 실측 보장치가 아닙니다.${picks.length>64?' 표에는 첫 64개를 표시합니다.':''}`);
+        const extra=data.advice?panels.advice(data.advice,best?.v||v):'';
+        cachedPlan={base:v,rows,advice:data.advice,html:out.innerHTML+extra};
+        restoreTable();history.replaceState(null,'','?'+encoded(last));updateLinks(last,Bench.predict(last,false));
       };
       worker.postMessage({v,spec:spec.mode==='axis'?{...spec,[spec.axis]:spec.values}:spec});
-    };
+    }
+    if(cachedPlan)restoreTable();
+    else if(replay||savedPlan){const initial=replay||savedPlan;replay=null;runPlan(initial);}
   }
   main.addEventListener('click',e=>{
     const b=e.target.closest('button');
@@ -925,8 +1040,29 @@
     const q=b.dataset;
     if(q.cap){remember();by('memory').value=q.cap;render();}
     if(q.traceMode){eventsOn=q.traceMode==='events';render();by('itl')?.scrollIntoView({block:'center'});}
-    if(q.plan){spec.mode=q.plan;render();}
-    if(q.load){remember();restore(saved[q.load].v);}
+    if(b.id==='stress'){
+      const out=by('stress-report');b.disabled=true;out.textContent='계산 중…';
+      const w=stressWorker=new Worker('planner.js');
+      function finish(msg){out.textContent=msg;w.terminate();stressWorker=null;b.disabled=false;}
+      w.onmessage=({data:z})=>finish(z.error||('합성 P99 평균 '+num(z.mean,3)+' ms · 평균의 근사 95% 신뢰구간 '+num(z.mean-z.half,3)+'–'+num(z.mean+z.half,3)+' ms · 지연 '+z.delays+'회 · 주기 예산 '+num(z.deadline,2)+' ms 초과 '+z.late+' / '+z.n+'회. 서로 다른 시드의 합성 반복이며 실제 장치 오차를 나타내지 않습니다.'));
+      w.onerror=()=>finish('반복 분석을 실행할 수 없습니다.');
+      w.postMessage({kind:'repeat',v:last});
+    }
+    if(b.id==='open-json')openJson.click();
+    if(b.id==='save-json'&&planWorker){notify('탐색이 끝나면 저장하세요.');return;}
+    if(b.id==='save-json')saveFile('inference-lab.json',JSON.stringify(exportState(true),null,2));
+    if(b.id==='exit-session')location.assign(location.pathname);
+    if(b.id==='copy-set'){
+      const url=location.origin+location.pathname+'#experiment='+encodeURIComponent(JSON.stringify(exportState(false)));
+      if(url.length>120000)notify('링크가 너무 깁니다. JSON 저장을 사용하세요.');
+      else navigator.clipboard.writeText(url).then(()=>notify('비교 링크를 복사했습니다.')).catch(()=>prompt('비교 링크',url));
+    }
+    if(q.plan){if(spec.mode!==q.plan)cachedPlan=savedPlan=replay=null;spec.mode=q.plan;render();}
+    if(q.load){
+      const item=saved[q.load];remember();eventsOn=!!item.trace;
+      if(item.recipe)try{readRecipe(item.recipe);}catch{notify('탐색 조건 형식을 확인하세요.');return;}
+      restore(item.v,item.recipe?'design':'overview');
+    }
     if(q.base){baseline=Number(q.base);persist();render();}
     if(q.remove){
       const i=Number(q.remove);
@@ -956,11 +1092,11 @@
     by('sharedB').value=shared??'';
     by('topology-note').textContent=ok?'공개 구조 기반 근사 · 활성량에서 Shared를 역산했습니다. KV는 직접 지정하세요.':'공개값만으로 Shared를 정할 수 없습니다. 전체·공통 크기와 KV를 직접 입력하세요.';
   }
-  const encoded=v=>new URLSearchParams({...v,view,scaleMetric,phase,group,trace:eventsOn?'events':'analytic'}).toString();
+  const encoded=v=>new URLSearchParams({...v,view,scaleMetric,phase,group,engineBuild:engine,...(view==='design'?{plan:JSON.stringify(recipe())}:{}),trace:eventsOn?'events':'analytic'}).toString();
   function advancedURL(kind,v,r){
     let url=new URL(({serving:'serving/index.html',batch:'batch.html',roof:'roofline-lab/index.html'})[kind],location.href);
     let data;
-    if(kind==='serving')data=X.serving(v,r);
+    if(kind==='serving')data={...X.serving(v,r),common:1};
     if(kind==='batch')data=X.batch(v,r);
     if(kind==='roof')data={capOverride:v.memory,bwOverride:v.bw,peakOverride:v.peak,batch:v.batch,bits:v.bits,
       promptTokens:r.fresh,context:r.start+r.fresh,bwEff:100,computeEff:100,routing:['same','independent','disjoint'][v.sharing]};
@@ -990,11 +1126,30 @@
         .map((k) => [k, params.get(k)]),
     ),
   });
+  by('fio-load').onclick=()=>by('fio-files').click();
+  by('fio-clear').onclick=()=>{remember();by('curve').value='';render();};
+  by('fio-files').onchange=async e=>{
+    const files=Array.from(e.target.files);e.target.value='';if(!files.length)return;
+    try{
+      if(files.length>128||files.reduce((n,f)=>n+f.size,0)>16000000)throw Error('최대 128개 파일, 합계 16 MB');
+      const rows=IoProfile.parse(await Promise.all(files.map(async f=>JSON.parse(await f.text()))));
+      remember();by('curve').value=JSON.stringify(rows);render();notify('fio 읽기 측정점 '+rows.length+'개를 적용했습니다.');
+    }catch(error){notify(error instanceof SyntaxError?'fio JSON 형식을 확인하세요.':error.message);}
+  };
   form.onsubmit = (e) => e.preventDefault();
   form.addEventListener('focusin',()=>{editKey=null;});
   form.oninput = (e) => {
+    if(e.target.id==='fio-files')return;
     if (editKey!==e.target.id || e.target.tagName==='SELECT') remember();
     editKey=e.target.id;
+    if(e.target.id==='drive' && e.target.value){
+      ['ssdBW','lat','qd','readKB'].forEach((k,i)=>by(k).value=IoProfile.drives[e.target.value][i]);
+      by('randomBW').value=0;by('curve').value='';selectedPath='';
+    }
+    if(e.target.id==='io-path'||e.target.id==='qd')selectedPath='';
+    if(e.target.id==='io-path' && e.target.value){
+      selectedPath=e.target.value;by('qd').value=IoProfile.paths[selectedPath];
+    }
     if(e.target.id==='topology') loadTopology();
     else if(customForm.contains(e.target)) by('topology').value='';
     if(e.target.id==='system' && e.target.value==='custom'){render();return;}
@@ -1026,6 +1181,11 @@
     render();
   };
   main.onchange = (e) => {
+    if(e.target.dataset.column){
+      const k=e.target.dataset.column;
+      if(e.target.checked)selected.add(k);else selected.delete(k);
+      by('stats-table').innerHTML=columns(cases(last));return;
+    }
     if (e.target.id === 'scaleMetric') {
       scaleMetric = e.target.value;
       render();
@@ -1090,7 +1250,7 @@
     group = 'paper';
     phase = 'decode';
     zoom = false;
-    Board.reset();
+    Board.reset();selectedPath='';Object.assign(spec,initialSpec);cachedPlan=savedPlan=replay=null;
     remember();
     eventsOn=false;
     view='overview';
@@ -1099,6 +1259,7 @@
   };
   by('share').onclick = async () => {
     try {
+      if(planWorker){notify('탐색이 끝나면 다시 복사하세요.');return;}
       await navigator.clipboard.writeText(location.href);
       const button = by('share'),
         html = button.innerHTML;
@@ -1126,5 +1287,9 @@
   matchMedia('(min-width:850px)').onchange = () => drawer(false);
   new IntersectionObserver(([entry])=>by('readout').classList.toggle('compact',entry.boundingClientRect.bottom<0)).observe(by('readout'));
   Board.onLayout(render);
+  if(location.hash.startsWith('#experiment=')){
+    try{fileSet(JSON.parse(decodeURIComponent(location.hash.slice(12))));return;}
+    catch{notify('비교 링크를 읽을 수 없습니다.');}
+  }
   render();
 })();
