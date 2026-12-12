@@ -1,94 +1,57 @@
-# MoE Inference Simulator
+# Inference Lab · MoE Inference Simulator
 
-An English, browser-based teaching simulator extracted from the original page-10 TOPS lab in **MoE on Edge — A Visual Guide**. Adjust batch size, KV precision, model shape, effective GPU/NPU TOPS, DRAM bandwidth/capacity, UFS delivery speed, expert cache hits and IFP repick windows.
+모델과 시스템을 고르면 **Prefill과 Decode의 Roofline, 배포 적합성 지도, 메모리 배치, SSD 전송량**을 함께 계산합니다. 계산은 로컬 브라우저에서 실행됩니다. 이 앱은 추정과 민감도 분석용이며 모델 답변 품질이나 서비스 SLA를 예측하지 않습니다.
 
-**An analytical teaching estimate, not a benchmark or an accuracy predictor.**
+## 실행
 
-## Run
-
-Open `index.html` directly in a browser. No build, server, runtime package or network request is required. Alternatively run `npm start` (Python 3), then visit `http://localhost:8000`.
-
-`moe-inference-simulator.html` is the generated single-file edition. Regenerate it with `node scripts/build.cjs` after editing the source.
-
-## Batch behavior
-
-Batch means concurrent, equal-length requests that arrive together. Every request produces 1,000 output tokens. This is a fixed synchronous batch; continuous batching and a request queue are not modeled.
-
-| Result | Meaning |
-| --- | --- |
-| Aggregate TPS | Batch × 1,000 / elapsed seconds, including TTFT |
-| Average TPS / request | 1,000 / elapsed seconds, including TTFT |
-| TTFT / request | Shared initial delay + serialized predictors + initial expert loading + batched prefill |
-| Mean TPOT / request | Decode and repick time / 999 decode iterations |
-| Aggregate decode-only TPS | Batch × 999 / decode-and-repick seconds |
-| Final KV cache | Batch × (prompt + 999) × KV bytes per token |
-
-More batch reuse can improve total throughput while each request slows down. Per-token active parameters do not change with batch. KV cache is separate for each request.
-
-MoE has a second complication: different requests may choose different experts. Choose **same set**, **independent uniform picks (rounded expected union)**, or **maximum spread**. The whole modeled expert union must fit the expert cache. Increase cache capacity and total DRAM as needed; the simulator does not silently upgrade hardware. Increase the manually supplied workspace budget when batch activations grow.
-
-The independent scenario is a rounded mean, not a guarantee against memory exhaustion. Maximum spread models the largest possible union. Hit rate remains an independent assumption with a forced minimum from retained-set overlap.
-
-## KV precision and fast controls
-
-Select **FP16 / BF16 / FP8 / INT8 / INT4** independently of weight precision. Keep the original 192 KB/token **16-bit reference**, or switch to attention geometry (cached layers, KV heads, head dimension). Payload, metadata and total KV update together. Metadata fraction and conversion time are optional explicit assumptions; zero means ideal payload-only/no-extra-time. See [MODEL.md](docs/MODEL.md#kv-sizing-and-quantization) for limitations.
-
-Small buttons below numeric inputs apply common values in one click. Direct typing and +/-1 remain available. Disabled geometry/reference controls indicate which sizing method is active.
-
-## Auto increase / decrease
-
-1. Select a parameter in **Auto sweep**.
-2. Choose **Common values** or a custom **From / To / Step** range, then Increase or Decrease.
-3. Press **Start**. It starts at the first endpoint (not at the current value).
-4. Watch the TOPS points, results and **Sweep history**. Switch the history metric between TPS, TTFT, TPOT and KV GB.
-5. Use **Pause / Resume** or **Restore baseline**. The endpoint stops automatically. A manual parameter edit resets the trace; hiding the tab pauses playback.
-
-The sweep uses fixed graph axes across its entire planned range, including future values, to make movements comparable. Up to 200 points; a shorter final step includes the exact endpoint. Other inputs reset to the same baseline at each sample, including cache-hit assumptions before the overlap floor. Infeasible speed points leave gaps; KV size is still inspectable. Playback speed changes animation timing only, never hardware performance. Reduced-motion preferences disable transitions; playback always requires explicit Start.
-
-## Roofline
-
-X is counted model operations / modeled DRAM bytes. Y is counted model operations / phase time in TOPS. Blue is decode including repick stalls; red is prefill excluding initial loading. Changing batch moves points; fixed hardware ceilings stay fixed in data coordinates. Axes auto-scale during manual editing and lock to the planned domain during a sweep.
-
-The roof is `min(effective phase TOPS, usable DRAM GB/s × intensity / 1,000)`. Detailed formulas and limitations are in [docs/MODEL.md](docs/MODEL.md) and the in-app **Details & assumptions** dialog.
-
-## Verify
-
-Node.js 20+:
+저장소 루트에서 다음 명령을 실행하고 [통합 화면](http://127.0.0.1:8000/)을 엽니다. 정적 파일만으로 실행되며 아래의 npm 설치는 개발·검증용입니다.
 
 ```sh
-npm ci
+python3 -m http.server 8000 --bind 127.0.0.1
+```
+
+|경로|사용 목적|
+|---|---|
+|[index.html](index.html) · Overview|모델·시스템과 요청을 선택해 첫 토큰 시간(TTFT), 토큰 간 시간(TPOT), 총 시간과 단계별 Roofline을 확인합니다.|
+|Workloads|SISO, SILO, LISO, LILO의 적합성 지도를 같은 축에서 비교합니다. 각 카드의 버튼으로 조건을 적용합니다.|
+|Batch|배치 크기에 따른 전체·요청별 Decode 속도, TPOT, SSD 읽기 속도와 병목을 비교합니다. 하단에서는 동시 요청의 대기 시간을 추정합니다.|
+|Storage|공통 가중치·expert·PLE·KV 용량과 SSD 전송량, 대기 시간을 비교합니다. Colibri에 전달하려면 시작 KV가 1 이상이고 출력이 1,024 이하여야 합니다.|
+|Calibration|고정된 엔진 보간 실험의 예측 오차를 표시합니다. 새 E2E 실험 계획을 별도의 CSV로 받을 수 있습니다.|
+|[batch.html](batch.html) · [사용법](docs/BATCH.md)|기존 동기 배치, IFP 재선택, 자동 sweep. 기존 단일 HTML은 이 화면 전용입니다.|
+|[serving/](serving/README.md)|Colibri, AFM 3, BigMoEEdge의 이벤트 재생과 캐시 정책. Worker는 HTTP에서 실행하세요.|
+|[roofline-lab/](roofline-lab/README.md)|기존 하드웨어 부품 비교, 단계별 sweep, SVG 내보내기.|
+
+### 결과 해석
+
+기본값은 Strix Halo 128 GB와 Qwen4-35B-A3B UD-Q4_K_XL, End-to-End, LISO(4,096 → 128), Warm start, Batch 1입니다. Prefill에서 첫 출력 토큰을 만들고 127회 Decode합니다. Copy link로 조건을 공유할 수 있습니다. 메모리를 16 GB로 바꾸면 SSD 대기가 처리량에 미치는 영향을 비교할 수 있습니다.
+
+**Batch 실험 순서**는 단일 요청의 응답 시간 확인 → 고정 Batch별 처리량과 TPOT 비교 → Batch 탭에서 Concurrency와 Token budget을 바꾸며 대기 시간 확인입니다. 예를 들어 Batch 4, Concurrency 8은 동시에 도착한 8건을 최대 4건씩 실행합니다. 한 번에 처리하는 토큰 수는 Token budget으로 제한합니다. [워크로드와 검증 방법](docs/unification/workloads.md)에 가정과 단위를 정리했습니다.
+
+- **Benchmark · PP / TG**는 깊이 8,192에서 독립적인 pp2048과 tg128로 시작합니다. **Engine fit**은 각 단계의 Gufo 또는 llama.cpp 공개 측정점 사이의 보간입니다. End-to-End, Workloads, Batch는 물리 모델을 사용합니다.
+- **Roofline bound**는 이상적인 연산·대역폭 한계입니다. **SSD estimate**는 균등 라우팅 가정에 직렬 I/O 시간을 추가한 값입니다.
+- 95% 목표를 100 − MAPE ≥ 95로 해석했습니다. [공개 표](https://github.com/gufo-org/gufo/blob/main/docs/internal/models/qwen4-35b-a3b/BENCHMARKS.md)의 8,192 깊이 8개 관측값에서 MAPE는 1.77%였습니다. **같은 기기·같은 출처의 보간 검증**입니다. 다른 환경에서의 정확도는 검증 전입니다.
+- 원본 두 앱의 고급 기능은 유지했습니다. 구형 IFP 학습용 quality 값은 통합 성능 진단이나 정확도 평가에 사용하지 않습니다.
+
+[알고리즘·ERRC·출처](docs/unification/review.md) · [검증 기록](docs/unification/evidence.md) · [요구사항](docs/unification/spec.md)
+
+## 개발 및 배포 검증
+
+Node.js 22 이상에서 실행합니다. stage는 깨끗한 Git 커밋에서만 동작합니다. GitHub Pages는 main에 병합하면 통합된 `_site/`를 게시합니다. SSD 릴리스 매니페스트는 같은 커밋을 참조합니다.
+
+```sh
+npm ci --ignore-scripts
+npm run check
 npm test
+npm run benchmark
+npm audit --audit-level=high
+node scripts/build.cjs
+git diff --exit-code -- moe-inference-simulator.html
+npm run stage
+npx playwright install chromium
+python3 -m http.server 8844 --bind 127.0.0.1 -d _site &
+server=$!
+node scripts/browser.cjs
+kill "$server"
 ```
 
-The app has no production dependencies; `linkedom` is used only for DOM integration tests. Tests exercise the Batch=1 regression, expert unions, cache/DRAM limits, latency/throughput identities, Roofline bounds, invalid inputs, linked updates and reset.
-
-## Repository
-
-[SeokMinKo/moe-inference-simulator](https://github.com/SeokMinKo/moe-inference-simulator)
-
-Clone the repository, then open `index.html` in your browser:
-
-```sh
-git clone https://github.com/SeokMinKo/moe-inference-simulator.git
-cd moe-inference-simulator
-```
-
-For a single-file copy, download `moe-inference-simulator.html`. GitHub displays HTML source; download it and open the local file to run the simulator. Automated tests and standalone-build consistency checks are configured in `.github/workflows/test.yml`.
-
-## Suggested next features / 다음 기능 제안
-
-1. **Saved scenario comparison**: overlay multiple saved Batch / UFS / cache cases. Auto sweep is now implemented; persistent named scenarios and overlays remain future work.
-2. **Benchmark calibration**: import measured TTFT, TPOT, cache misses and effective bandwidth; show estimate error and calibrated coefficients. 실측과 가정을 구분합니다.
-3. **Repick timeline + tail latency**: show normal token gaps and UFS refill spikes separately; add P95/P99 once a latency distribution is supplied. 평균 TPS가 가리는 지연을 설명합니다.
-4. **Trace-driven expert cache**: replay layer/expert selections and simulate LRU/LFU so hit rate emerges from cache size and access patterns.
-5. **PIM/offload placement comparison**: compare GPU/NPU-only and an explicit PIM partition, with PIM compute/BW, supported operations and transfer overhead. Avoid a generic speedup multiplier.
-
-The five items above remain proposals. KV precision, quick-value buttons and auto sweep are implemented in v1.1. Continuous batching, multi-device communication, speculative decoding and real answer-quality evaluation are also outside this version.
-
-## Sources and provenance
-
-- [All About Transformer Inference — How To Scale Your Model](https://jax-ml.github.io/scaling-book/inference/): batching, weight reuse, KV memory, throughput versus latency.
-- [All About Rooflines](https://jax-ml.github.io/scaling-book/roofline/): arithmetic intensity and hardware ceilings.
-- [MoE-Lightning paper](https://arxiv.org/abs/2411.11217): offloaded MoE batch inference and hierarchical memory constraints. Its measured speedups are **not** used as calibration for this simulator.
-
-Source UI and Batch=1 numerical model: the user's teaching deck, recovered version 13. Batch extension: September 14, 2026. The IFP scheduling assumptions and quality proxy are project-specific teaching choices; they are not claims established by the linked papers.
+외부 Chromium을 사용하려면 CHROME 환경 변수로 실행 파일을 지정합니다. 향후 기기별 보정은 [검증 설계](docs/unification/review.md)의 독립 실험 조건을 따릅니다.

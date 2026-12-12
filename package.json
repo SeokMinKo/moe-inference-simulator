@@ -1,1 +1,20 @@
-{"name":"moe-inference-simulator","version":"1.1.0","private":true,"description":"Educational MoE offloading, batch and TOPS roofline simulator","scripts":{"test":"node --test tests/*.test.cjs","start":"python3 -m http.server 8000"},"engines":{"node":">=20"},"devDependencies":{"linkedom":"0.18.12"}}
+{
+  "name": "moe-inference-simulator",
+  "version": "1.1.0",
+  "private": true,
+  "description": "MoE RooflineDiag, batch and SSD serving simulator",
+  "scripts": {
+    "test": "node --test tests/*.test.cjs && npm --prefix serving test",
+    "start": "python3 -m http.server 8000",
+    "check": "npm --prefix serving run check && node --check model.js && node --check dashboard.js && node --check charts.js && node --check diagnosis.js && node --check benchmarks.js",
+    "stage": "npm --prefix serving run build:release && node scripts/stage.cjs",
+    "benchmark": "node scripts/benchmark.cjs"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "devDependencies": {
+    "linkedom": "0.18.15",
+    "playwright": "1.62.1"
+  }
+}

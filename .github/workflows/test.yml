@@ -12,6 +12,18 @@ jobs:
           node-version: '22'
           cache: npm
       - run: npm ci --ignore-scripts
+      - run: npm run check
+      - run: npm audit --audit-level=high
+      - run: cd serving && npm audit --audit-level=high && npm run build:release
       - run: npm test
       - run: node scripts/build.cjs
       - run: git diff --exit-code -- moe-inference-simulator.html
+      - run: npm run benchmark
+      - run: node scripts/stage.cjs
+      - run: npx playwright install --with-deps chromium
+      - name: Verify staged application in Chromium
+        run: |
+          python3 -m http.server 8844 --bind 127.0.0.1 -d _site &
+          server=$!
+          trap 'kill "$server"' EXIT
+          node scripts/browser.cjs

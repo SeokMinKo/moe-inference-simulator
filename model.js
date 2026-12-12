@@ -15,6 +15,10 @@ function calculateKV(v){
  return {mode,format,bits,referenceKB,payloadKB,metadataKB,effectiveKB:payloadKB+metadataKB,extraSecondsPerToken:quantized?extraUs/1e6:0};
 }
 
+function expertUnion(v,batch){
+ return v.sharing===0?v.active:v.sharing===2?Math.min(v.experts,batch*v.active):Math.min(v.experts,Math.ceil(v.experts*(1-(1-v.active/v.experts)**batch)-1e-9));
+}
+
 function simulateMoE(v){
  const integer=['batch','prompt','layers','experts','active','window'];
  const positive=['batch','prompt','layers','experts','active','expertM','bits','decodeTops','prefillTops','dramBW','dramUse','dramGB','cacheGB','ufs','window'];
@@ -30,7 +34,7 @@ function simulateMoE(v){
  const activeB=v.sharedB+v.layers*v.active*v.expertM/1000;
  const batch=v.batch,totalOutput=batch*output;
  // Rounded expected union is an explicit scenario, not a measured routing trace.
- const unionExperts=v.sharing===0?v.active:v.sharing===2?Math.min(v.experts,batch*v.active):Math.min(v.experts,Math.ceil(v.experts*(1-(1-v.active/v.experts)**batch)-1e-9));
+ const unionExperts=expertUnion(v,batch);
  const expertGB=v.expertM*v.bits/8000,selectedGB=v.layers*unionExperts*expertGB;
  const sharedGB=v.sharedB*v.bits/8,weightGB=sharedGB+selectedGB;
  const kv=calculateKV(v);
@@ -97,4 +101,4 @@ function labRoof(v,r,fixedDomain=null){
  return {intensity,tops,tps,tpsScale,ceilingTPS:Math.min(c,bw*intensity/1000)*tpsScale,knee,ceiling:Math.min(c,bw*intensity/1000),point:{x:x(intensity),y:y(tops)},current:curve(bw,c),reference:curve(44.8,8),prefillCurve:curve(bw,v.prefillTops),prefillIntensity,prefillTPS,prefillTops,prefillCeiling:Math.min(v.prefillTops,bw*prefillIntensity/1000),prefillCeilingTPS:Math.min(v.prefillTops,bw*prefillIntensity/1000)*tpsScale,prefillPoint:{x:x(prefillIntensity),y:y(prefillTops)},xticks,yticks,domain:{xmin,xmax,ymin,ymax}};
 }
 
-if(typeof module!=="undefined")module.exports={simulateMoE,labRoof,calculateKV};
+if(typeof module!=="undefined")module.exports={simulateMoE,labRoof,calculateKV,expertUnion};
