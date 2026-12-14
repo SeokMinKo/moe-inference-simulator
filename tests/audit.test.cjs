@@ -156,3 +156,16 @@ test('A4 all 12,960 combinations conserve token counts, time and transfer bounds
         }
   assert.equal(cases,12960);
 });
+
+test('Roofline applies hardware separately from restoring the source workload',()=>{
+  const src=new URLSearchParams({system:'edge',memory:24,ram:'auto',model:'custom',batch:3,prompt:512,plan:'old'});
+  const {doc}=roofline('?memory=hbf3&bwEff=60&compute=mtk48&computeEff=33&fromLab='+encodeURIComponent(src));
+  const link=id=>new URL(doc.querySelector(id).getAttribute('href'),'https://example.org/roofline-lab/').searchParams;
+  const applied=link('#apply-hardware');
+  assert.equal(link('#back-lab').toString(),src.toString());
+  assert.deepEqual(['system','offload','memory','ram','model','batch','prompt','computeEff'].map(k=>applied.get(k)),
+    ['mtk48','hbf3','24','auto','custom','3','512','33']);
+  assert.equal(applied.has('plan'),false);
+  assert.equal(Number(applied.get('ssdBW')),1843.2);
+  assert.equal(roofline('?compute=jalapeno').doc.querySelector('#apply-hardware').hasAttribute('href'),false);
+});

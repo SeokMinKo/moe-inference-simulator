@@ -37,7 +37,7 @@
  <div class="control-title"><h2><span class="stepno">02</span> Compute engine</h2></div>
  <label class="label" for="compute">NPU / GPU / TPU / Custom</label><select class="select" id="compute"></select>
  <p class="control-mini" id="compute-note"></p>
- <a id="apply-hardware" style="display:inline-block;color:var(--cyan);font-size:13px;line-height:1.6;margin-top:10px"></a>
+ <a id="apply-hardware" style="display:inline-block;color:var(--cyan);font-size:14px;line-height:1.6;margin-top:10px"></a>
  <div class="control-divider"></div>
  <div class="control-title"><h2><span class="stepno">03</span> Workload</h2></div>
  <div class="label-row"><label for="batch">Decode batch / concurrent sequences</label><output class="value" id="batch-out">8</output></div><input class="slide" id="batch" type="range" min="1" max="128" value="8" step="1"><div class="quick" id="batch-buttons"><button data-batch="1">B1</button><button data-batch="8">B8</button><button data-batch="32">B32</button><button data-batch="128">B128</button></div>
@@ -302,7 +302,7 @@ function updateLabLink(){
  for(const [k,v] of Object.entries(values))q.set(k,v);
  q.delete('plan');
  link.href='../?'+q;
- link.textContent=values.offload?'Inference Lab에 연산·오프로딩 적용 →':'Inference Lab에 연산·메모리 적용 →';
+ link.textContent=values.offload?'Inference Lab에 연산·오프로딩 적용':'Inference Lab에 연산·메모리 적용';
 }
 function render(){updateLabLink();const m=mprops(),c=cprops();$$('#mem-grid .mem-btn').forEach(b=>b.classList.toggle('selected',b.dataset.mem===state.memory));$('#mem-kind').textContent=m.kind;$('#memory-notes').textContent=m.note;$('#compute-note').textContent=c.note;$('#batch-out').textContent='B'+state.batch;$('#bw-eff-out').textContent=state.bwEff+'%';$('#compute-eff-out').textContent=state.computeEff+'%';
   const metrics=MODELS.map(x=>calc(x)),prefills=MODELS.map(x=>calcPrefill(x));
