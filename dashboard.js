@@ -131,6 +131,9 @@
       for(const opt of by(id).options)opt.textContent=options[id][opt.value];
       if(tier&&rate!==tier.bw)by(id).selectedOptions[0].textContent=(tier.platform?options[id][v[id]]:tier.name)+' · '+num(rate,3)+'*';
     }
+    if(v.ram==='auto'&&c?.theoreticalBw!=null){
+      by('ram').selectedOptions[0].textContent='기본값 · '+Hardware.formatBandwidth(c.bw,c.theoreticalBw)+' (직접 입력)';
+    }
     by('peak').parentNode.firstChild.textContent='Peak · '+Hardware.unit(v);
     const nominal=m||MEM[c?.ram];
     const shipping=nominal?.platform?'출하 사양 '+Hardware.formatBandwidth(nominal.bw,nominal.theoreticalBw)+' · ':'';

@@ -1466,9 +1466,9 @@ test('Audit E7: integrity results open outside expert-only controls in basic mod
 
 test('R2: mobile estimates and GPU whitepapers use separate, safe source links',()=>{
   const references={
-    "snapdragon-8-elite-gen-5": ["https://arxiv.org/html/2606.13740v1", "https://www.notebookcheck.net/Qualcomm-Snapdragon-8-Elite-Gen-5-for-Galaxy-Processor-Benchmarks-and-Specs.1271123.0.html"],
-    "snapdragon-8-elite": ["https://arxiv.org/html/2606.13740v1", "https://www.notebookcheck.net/Qualcomm-Snapdragon-8-Elite-for-Galaxy-Processor-Benchmarks-and-Specs.961308.0.html"],
-    "mediatek-dimensity-9500": ["https://www.techinsights.com/blog/dimensity-9500-debuts-arm-c1-cores-and-dual-npu", "https://www.vivo.com/en/products/param/x300-pro"],
+    "snapdragon-8-elite-gen-5": ["https://arxiv.org/html/2606.13740v1", "https://www.notebookcheck.net/OnePlus-15-Top-tier-variant-has-a-hidden-RAM-speed-boost.1163436.0.html", "https://www.notebookcheck.net/Qualcomm-Snapdragon-8-Elite-Gen-5-for-Galaxy-Processor-Benchmarks-and-Specs.1271123.0.html"],
+    "snapdragon-8-elite": ["https://arxiv.org/html/2606.13740v1", "https://www.notebookcheck.net/Qualcomm-Snapdragon-8-Elite-for-Galaxy-Processor-Benchmarks-and-Specs.961308.0.html", "https://www.notebookcheck.net/Samsung-confirms-Galaxy-S25-series-uses-Micron-RAM-and-storage.966354.0.html"],
+    "mediatek-dimensity-9500": ["https://www.techinsights.com/blog/dimensity-9500-debuts-arm-c1-cores-and-dual-npu", "https://www.vivo.com/en/products/param/x300-pro", "https://www.notebookcheck.net/OnePlus-15-Top-tier-variant-has-a-hidden-RAM-speed-boost.1163436.0.html"],
     "apple-a19-pro": ["https://en.wikipedia.org/wiki/Apple_A19", "https://www.notebookcheck.net/Apple-A19-Pro-Processor-Benchmarks-and-Specs.1126974.0.html"],
     "nvidia-rtx-5090-32": [
         "https://images.nvidia.com/aem-dam/Solutions/geforce/blackwell/nvidia-rtx-blackwell-gpu-architecture.pdf"
@@ -1494,4 +1494,24 @@ test('R2: mobile estimates and GPU whitepapers use separate, safe source links',
     $('hardwarePresetSummary').innerHTML`,sandbox);
   assert.doesNotMatch(malicious,/<svg|<img|javascript:/);
   assert.match(malicious,/&lt;img/);
+});
+
+test('shipping assumptions and the reviewed laptop capacities remain visible in Serving',()=>{
+  const expected={
+    'snapdragon-8-elite-gen-5':['OnePlus 15','10667 Mbps','5300 MHz','12 GB 모델'],
+    'snapdragon-8-elite':['Galaxy S25 Ultra','기기별 구성 가정','MT/s 미기재'],
+    'mediatek-dimensity-9500':['vivo X300 Pro','9600 Mbps','등급 매핑 가정','Mbps 미기재'],
+    'apple-a19-pro':['iPhone 17 Pro','9600 MT/s','64-bit'],
+    'snapdragon-x2-elite-extreme':['Zenbook A16 48 GB','최대 128 GB','64 GB 가정'],
+    'snapdragon-x2-elite':['Zenbook A14 32 GB','최대 128 GB','64 GB 가정'],
+    'intel-panther-lake':['Zenbook Duo UX8407 32 GB','최대 96 GB','64 GB 가정']
+  };
+  for(const [id,terms] of Object.entries(expected)){
+    const summary=vm.runInContext("applyGuidedHardwarePreset('"+id+"'); $('hardwarePresetSummary').innerHTML",sandbox);
+    for(const term of terms)assert.ok(summary.includes(term),id+' '+term);
+    if(terms.includes('64 GB 가정')){
+      assert.doesNotMatch(summary,/공식 출처에서 적용/);
+      assert.match(summary,/중상위 용량/);
+    }
+  }
 });

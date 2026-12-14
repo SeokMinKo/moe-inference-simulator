@@ -424,6 +424,24 @@ const url = process.env.LAB_URL || 'http://127.0.0.1:8844/';
       assert.equal(new URL(page.url()).searchParams.get('precision'),'int8');
       await page.goto(url + 'batch.html');
       assert.equal(await page.innerText('#lab-tps'), '18.26');
+      await page.goto(url);
+      await config();
+      for (const [system, bw] of [['spark', 273], ['halo', 256]]) {
+        await page.selectOption('#system', system);
+        await checkValues({system, ram:'auto', bw});
+        const label = bw + ' GB/s (이론 최대 ' + bw + ' GB/s)';
+        assert.ok((await page.textContent('#ram option:checked')).includes(label));
+        assert.equal(new URL(page.url()).searchParams.get('ram'), 'auto');
+        await fits();
+      }
+      for (const [id, term] of [
+        ['sm8850', 'OnePlus 15 16 GB'], ['sm8750', '기기별 구성 가정'], ['dimensity9500', '등급 매핑 가정'],
+        ['a19pro', '9600 MT/s'], ['x2extreme', 'Zenbook A16 48 GB'], ['qualcomm80', 'Zenbook A14 32 GB'],
+        ['panther', 'Zenbook Duo UX8407 32 GB'],
+      ]) {
+        await page.selectOption('#system', id);
+        assert.ok((await page.innerText('#hw-evidence-links')).includes(term), id);
+      }
       const appleLinks = async selector => {
         const links = page.locator(selector);
         for (const href of [

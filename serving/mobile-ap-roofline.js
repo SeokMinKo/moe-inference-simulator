@@ -12,6 +12,13 @@
 const MOBILE_AP_SCHEMA = 'mobile-ap-roofline/v1';
 const EPS = 1e-12;
 
+function mobileMemory(shippingGBs, theoreticalGBs, references) {
+  return Object.freeze({
+    shippingGBs, theoreticalGBs, evidence: 'third-party-derived', ...references,
+    note: '출하 사양 ' + shippingGBs + ' GB/s (이론 최대 ' + theoreticalGBs + ' GB/s) · 효율은 별도로 적용합니다.'
+  });
+}
+
 function mobileEstimate(id, product, deviceFamily, npu, int8TOPS, shippingGBs, theoreticalGBs, sourceUrl, references) {
   return Object.freeze({
     id, soc: product, product, deviceFamily, sourceUrl, ...references,
@@ -23,8 +30,7 @@ function mobileEstimate(id, product, deviceFamily, npu, int8TOPS, shippingGBs, t
     npu: Object.freeze({ name: npu, peak: Object.freeze({ int8TOPS, int4TOPS: null, fp16TFLOPS: null, fp8TFLOPS: null }),
       precisions: Object.freeze(['int8']), evidence: 'third-party', evidenceUrls: references.evidenceUrls,
       note: 'Third-party INT8 estimate. The vendor does not publish this absolute rate. No TPS calibration.' }),
-    memory: Object.freeze({ shippingGBs, theoreticalGBs, evidence: 'third-party-derived', ...references,
-      note: '출하 사양 ' + shippingGBs + ' GB/s (이론 최대 ' + theoreticalGBs + ' GB/s) · 효율은 별도로 적용합니다.' }),
+    memory: mobileMemory(shippingGBs, theoreticalGBs, references),
     officialRelative: Object.freeze({})
   });
 }
@@ -33,16 +39,16 @@ const MOBILE_AP_HARDWARE = Object.freeze({
   dimensity_9500: mobileEstimate('dimensity_9500', 'MediaTek Dimensity 9500', 'Dimensity 9500', 'NPU 990',
     100, 76.8, 85.3, 'https://www.mediatek.com/products/smartphones/mediatek-dimensity-9500', {
       device: "vivo X300 Pro (표준 16 GB · LPDDR5X Ultra)",
-      evidenceUrls:["https://www.techinsights.com/blog/dimensity-9500-debuts-arm-c1-cores-and-dual-npu", "https://www.vivo.com/en/products/param/x300-pro"],
-      evidenceLabels:["TechInsights · Dimensity 9500 NPU 990", "vivo X300 Pro · LPDDR5X Ultra"],
-      bandwidthNote:'100 INT8 TOPS · LPDDR5X Ultra 9600 MT/s × (4 × 16 bit) ÷ 8 = 76.8 GB/s · SoC 최대 10667 MT/s'
+      evidenceUrls:["https://www.techinsights.com/blog/dimensity-9500-debuts-arm-c1-cores-and-dual-npu", "https://www.vivo.com/en/products/param/x300-pro", "https://www.notebookcheck.net/OnePlus-15-Top-tier-variant-has-a-hidden-RAM-speed-boost.1163436.0.html"],
+      evidenceLabels:["TechInsights · Dimensity 9500 NPU 990 100 TOPS", "vivo X300 Pro · 16 GB LPDDR5X Ultra", "Notebookcheck · LPDDR5X Ultra 9600 / Ultra+ 10667 Mbps"],
+      bandwidthNote:'100 INT8 TOPS · vivo X300 Pro 표준 16 GB (LPDDR5X Ultra 4×16-bit · 9600 Mbps 등급 매핑 가정, 공식 표 Mbps 미기재) 76.8 GB/s (이론 최대 85.3 GB/s · LPDDR5X-10667 / 포토그래퍼 에디션 Ultra Pro)'
     }),
   apple_a19_pro: mobileEstimate('apple_a19_pro', 'Apple A19 Pro', 'iPhone 17 Pro / Pro Max', '16-core Neural Engine',
     35, 76.8, 76.8, 'https://www.apple.com/iphone-17-pro/specs/', {
       device: "iPhone 17 Pro / 17 Pro Max (12 GB)",
       evidenceUrls:["https://en.wikipedia.org/wiki/Apple_A19", "https://www.notebookcheck.net/Apple-A19-Pro-Processor-Benchmarks-and-Specs.1126974.0.html"],
       evidenceLabels:["Wikipedia · Apple A19", "Notebookcheck · Apple A19 Pro"],
-      bandwidthNote:'35 INT8 TOPS · 12 GB · LPDDR5X-9600 · 9.6 Gb/s × 64 bit ÷ 8 = 76.8 GB/s (제3자 추정치)'
+      bandwidthNote:'35 INT8 TOPS · iPhone 17 Pro 12 GB · LPDDR5X 9600 MT/s × 64-bit ÷ 8 = 76.8 GB/s (제3자 추정치)'
     }),
   sm8750_galaxy: Object.freeze({
     id: 'sm8750_galaxy',
@@ -69,10 +75,11 @@ const MOBILE_AP_HARDWARE = Object.freeze({
       evidence: 'third-party',
       note: 'Qualcomm publishes precision support and generational uplift, but not this absolute TOPS value in the product brief.'
     }),
-    memory: Object.freeze({
-      theoreticalGBs: 84.8,
-      evidence: 'third-party-derived',
-      note: 'LPDDR theoretical bandwidth is not effective LLM bandwidth; efficiency must be calibrated.'
+    memory: mobileMemory(76.8, 84.8, {
+      device: "Samsung Galaxy S25 Ultra (LPDDR5X-9600 · 기기별 구성 가정)",
+      evidenceUrls:["https://arxiv.org/html/2606.13740v1", "https://www.notebookcheck.net/Qualcomm-Snapdragon-8-Elite-for-Galaxy-Processor-Benchmarks-and-Specs.961308.0.html", "https://www.notebookcheck.net/Samsung-confirms-Galaxy-S25-series-uses-Micron-RAM-and-storage.966354.0.html"],
+      evidenceLabels:["arXiv:2606.13740 · SM8750 Hexagon NPU profiling", "Notebookcheck · Snapdragon 8 Elite for Galaxy 4×16-bit LPDDR5X-4800", "Notebookcheck · Galaxy S25 Micron LPDDR5X"],
+      bandwidthNote:'65.25 INT8 TOPS · Galaxy S25 Ultra (Snapdragon 8 Elite for Galaxy 4×16-bit LPDDR5X-9600 / 4800 MHz 기준 기기별 구성 가정 · 제조사 표 MT/s 미기재) 76.8 GB/s (이론 최대 84.8 GB/s · SM8750 5300 MHz)'
     }),
     officialRelative: Object.freeze({ cpuPerformanceUpliftPct: 45, gpuPerformanceUpliftPct: 40, npuPerformanceUpliftPct: 45 })
   }),
@@ -102,10 +109,12 @@ const MOBILE_AP_HARDWARE = Object.freeze({
       evidence: 'third-party',
       note: 'Qualcomm officially publishes +37% NPU performance and precision support, not 89.4 TOPS.'
     }),
-    memory: Object.freeze({
-      theoreticalGBs: null,
-      evidence: 'unknown',
-      note: 'Do not guess LPDDR effective bandwidth. Enter measured or independently sourced bandwidth before roofline use.'
+    // The measurements remain Galaxy S26 anchors. This memory profile describes the 16 GB OnePlus SKU.
+    memory: mobileMemory(84.8, 84.8, {
+      device: "OnePlus 15 (16 GB · LPDDR5X Ultra+)",
+      evidenceUrls:["https://arxiv.org/html/2606.13740v1", "https://www.notebookcheck.net/OnePlus-15-Top-tier-variant-has-a-hidden-RAM-speed-boost.1163436.0.html", "https://www.notebookcheck.net/Qualcomm-Snapdragon-8-Elite-Gen-5-for-Galaxy-Processor-Benchmarks-and-Specs.1271123.0.html"],
+      evidenceLabels:["arXiv:2606.13740 · SM8850 Hexagon NPU profiling", "Notebookcheck · OnePlus 15 16 GB LPDDR5X Ultra+ 10667 Mbps", "Notebookcheck · SM8850 64-bit 5300 MHz"],
+      bandwidthNote:'89.4 INT8 TOPS · OnePlus 15 16 GB (LPDDR5X Ultra+ 10667 Mbps) · SM8850 4×16-bit 5300 MHz 버스 상한 84.8 GB/s (이론 최대 84.8 GB/s; 12 GB 모델 LPDDR5X Ultra 9600 Mbps = 76.8 GB/s)'
     }),
     officialRelative: Object.freeze({ cpuPerformanceUpliftPct: 20, gpuPerformanceUpliftPct: 23, npuPerformanceUpliftPct: 37 })
   })

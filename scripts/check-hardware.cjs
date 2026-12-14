@@ -31,9 +31,9 @@ const evidence={
   qualcomm80:["https://www.notebookcheck.net/Qualcomm-Snapdragon-X2-Elite-Extreme-Analysis-Benchmarks-Efficiency-Serious-rival-for-Apple-and-a-problem-for-AMD-Intel.1266974.0.html"],
   panther:["https://www.notebookcheck.net/Intel-Panther-Lake-Core-Ultra-X9-388H-performance-analysis-Outpaces-Arrow-Lake-and-exceeds-Zen-5-in-efficiency.1212583.0.html"],
   lunar:["https://www.notebookcheck.net/Intel-Core-Ultra-9-288V-Processor-Benchmarks-and-Specs.856335.0.html"],
-  sm8850:["https://arxiv.org/html/2606.13740v1", "https://www.notebookcheck.net/Qualcomm-Snapdragon-8-Elite-Gen-5-for-Galaxy-Processor-Benchmarks-and-Specs.1271123.0.html"],
-  sm8750:["https://arxiv.org/html/2606.13740v1", "https://www.notebookcheck.net/Qualcomm-Snapdragon-8-Elite-for-Galaxy-Processor-Benchmarks-and-Specs.961308.0.html"],
-  dimensity9500:["https://www.techinsights.com/blog/dimensity-9500-debuts-arm-c1-cores-and-dual-npu", "https://www.vivo.com/en/products/param/x300-pro"],
+  sm8850:["https://arxiv.org/html/2606.13740v1", "https://www.notebookcheck.net/OnePlus-15-Top-tier-variant-has-a-hidden-RAM-speed-boost.1163436.0.html", "https://www.notebookcheck.net/Qualcomm-Snapdragon-8-Elite-Gen-5-for-Galaxy-Processor-Benchmarks-and-Specs.1271123.0.html"],
+  sm8750:["https://arxiv.org/html/2606.13740v1", "https://www.notebookcheck.net/Qualcomm-Snapdragon-8-Elite-for-Galaxy-Processor-Benchmarks-and-Specs.961308.0.html", "https://www.notebookcheck.net/Samsung-confirms-Galaxy-S25-series-uses-Micron-RAM-and-storage.966354.0.html"],
+  dimensity9500:["https://www.techinsights.com/blog/dimensity-9500-debuts-arm-c1-cores-and-dual-npu", "https://www.vivo.com/en/products/param/x300-pro", "https://www.notebookcheck.net/OnePlus-15-Top-tier-variant-has-a-hidden-RAM-speed-boost.1163436.0.html"],
   a19pro:["https://en.wikipedia.org/wiki/Apple_A19", "https://www.notebookcheck.net/Apple-A19-Pro-Processor-Benchmarks-and-Specs.1126974.0.html"],
   m3ultra:["https://www.apple.com/newsroom/2025/03/apple-reveals-m3-ultra-taking-apple-silicon-to-a-new-extreme/"],
   spark:["https://docs.nvidia.com/dgx/dgx-spark/hardware.html"],
@@ -45,12 +45,21 @@ assert.equal(H.COMPUTE.a19pro.bw,9.6*64/8);
 assert.match(H.COMPUTE.thor.precisions.int8.note,/각주 5/);
 assert.equal(H.rate(H.COMPUTE.thor.precisions.fp16),null);
 assert.match(H.COMPUTE.rtxpro6000.precisions.int4.note,/4,000 TOPS sparse/);
-const mobile=require('../serving/mobile-ap-roofline.js').MOBILE_AP_HARDWARE;
+const shippingTerms={
+  sm8850:['OnePlus 15 16 GB','10667 Mbps','4×16-bit','5300 MHz','12 GB 모델','9600 Mbps'],
+  sm8750:['Galaxy S25 Ultra','4×16-bit','LPDDR5X-9600','4800 MHz','기기별 구성 가정','MT/s 미기재'],
+  dimensity9500:['vivo X300 Pro 표준 16 GB','4×16-bit','9600 Mbps','등급 매핑 가정','Mbps 미기재','10667'],
+  a19pro:['iPhone 17 Pro','12 GB','9600 MT/s','64-bit'],
+  x2extreme:['Zenbook A16 48 GB','9523 MT/s','192-bit','최대 128 GB','64 GB 가정'],
+  qualcomm80:['Zenbook A14 32 GB','9523 MT/s','128-bit','최대 128 GB','64 GB 가정'],
+  panther:['Zenbook Duo UX8407 32 GB','9600 MT/s','128-bit','최대 96 GB','64 GB 가정']
+};
 function checkEvidence(id,entry){
   assert.ok(evidence[id],id+' missing approved numeric references');
   assert.match(entry.sourceUrl,https,id);
   assert.deepEqual(entry.evidenceUrls,evidence[id],id);
   assert.match(entry.bandwidthNote,/GB\/s/,id);
+  for(const term of shippingTerms[id]||[])assert.ok(entry.bandwidthNote.includes(term),id+' missing '+term);
   for(const [i,url] of entry.evidenceUrls.entries()){
     assert.match(url,https,id);
     assert.notEqual(url,entry.sourceUrl,id);
@@ -69,6 +78,11 @@ for(const [id,c] of Object.entries(H.COMPUTE)){
     }else{
       checkEvidence(id,preset);
       assert.equal(preset.bandwidthNote,c.bandwidthNote,id);
+      assert.deepEqual(preset.evidenceLabels,c.evidenceLabels,id);
+      if(shippingTerms[id]){
+        const row=docs.split('\n').find(line=>line.includes('| '+c.bandwidthNote+' |'));
+        assert.ok(row&&c.evidenceUrls.every(url=>row.includes(']('+url+')')),id+' shipping sources');
+      }
     }
   }
   for(const p of Object.values(c.precisions)){
@@ -80,13 +94,21 @@ for(const tier of Object.values(H.MEM)){
   if(tier.confidence==='third-party'||evidence[tier.platform])checkEvidence(tier.platform,tier);
   if(H.COMPUTE[tier.platform]?.group==='Mobile AP')assert.equal(tier.confidence,'third-party',tier.platform);
 }
-for(const [id,key] of [['dimensity9500','dimensity_9500'],['a19pro','apple_a19_pro']]){
-  checkEvidence(id,mobile[key]);
-  assert.equal(mobile[key].bandwidthNote,H.COMPUTE[id].bandwidthNote);
-  assert.equal(mobile[key].memory.shippingGBs,H.COMPUTE[id].bw);
-  assert.equal(mobile[key].memory.theoreticalGBs,H.COMPUTE[id].theoreticalBw);
-  assert.ok(mobile[key].memory.note.includes(H.formatBandwidth(H.COMPUTE[id].bw,H.COMPUTE[id].theoreticalBw)));
-  assert.equal(mobile[key].npu.peak.int8TOPS,H.COMPUTE[id].peak);
+const cli=JSON.parse(require('node:child_process').execFileSync(process.execPath,[
+  path.join(__dirname,'../serving/tools/mobile-ap-calibrate.cjs')
+],{encoding:'utf8'}));
+const mobileIds={sm8750:'sm8750_galaxy',sm8850:'sm8850_galaxy',dimensity9500:'dimensity_9500',a19pro:'apple_a19_pro'};
+for(const [id,key] of Object.entries(mobileIds)){
+  const c=H.COMPUTE[id], hw=cli.hardware[key], m=hw.memory, preset=presets[c.servingId];
+  if(!key.endsWith('_galaxy'))checkEvidence(id,hw);
+  assert.equal(hw.npu.peak.int8TOPS,c.peak,key);
+  assert.equal(m.evidence,'third-party-derived',key);
+  for(const entry of [c,preset]){
+    assert.deepEqual([m.shippingGBs,m.theoreticalGBs],[entry.bw,entry.theoreticalBw],key);
+    for(const field of ['device','evidenceUrls','evidenceLabels','bandwidthNote'])assert.deepEqual(m[field],entry[field],key+' '+field);
+  }
+  assert.equal(m.shippingGBs,preset.values.dramBW,key);
+  assert.ok(m.note.includes(H.formatBandwidth(c.bw,c.theoreticalBw)),key);
 }
 for(const html of [roof,read('batch.html'),batch]){
   assert.equal(html.split('</head>')[0].split('<link rel="icon" href="data:,">').length,2,'Use one inline favicon');
@@ -97,14 +119,21 @@ assert.ok(roof.includes('id="peak-override" type="number" min="'+H.PEAK_MIN+'" m
 assert.equal(H.COMPUTE.halo.sourceUrl,'https://www.amd.com/en/products/processors/laptop/ryzen/ai-300-series/amd-ryzen-ai-max-plus-395.html');
 assert.ok(read('silicon.js').includes(H.COMPUTE.halo.sourceUrl));
 assert.equal(H.formatBandwidth(68.3),'68.3 GB/s');
+for(const id of ['edge','large','custom'])assert.equal(H.COMPUTE[id].theoreticalBw,undefined,id);
+assert.deepEqual([H.COMPUTE.edge.bw,H.COMPUTE.large.bw],[85,800]);
 assert.equal(Object.keys(targets).length,17);
+assert.deepEqual(Object.keys(presets).filter(id=>presets[id].capacityAssumption).sort(),
+  ['intel-panther-lake','snapdragon-x2-elite','snapdragon-x2-elite-extreme']);
 assert.deepEqual(Object.fromEntries(Object.entries(H.MEM).filter(([,m])=>!m.platform).map(([k,m])=>[k,[m.capacity,m.bw]])),{
   ufs5:[512,10.8],pcie5:[1024,63],pcie6:[1024,126],lp5x4:[64,68.3],lp5x6:[96,102.4],lp64:[96,113.8],
   lp66:[128,170.7],hbm:[141,4800],hbmB:[180,8000],hbf1:[512,384],hbf3:[512,3072]
 });
 const sha256=data=>require('node:crypto').createHash('sha256').update(data).digest('hex');
 const ap=read('serving/mobile-ap-roofline.js');
-assert.equal(sha256(ap.slice(ap.indexOf('  sm8750_galaxy:'))),'27a0905d7e6f64a1f84fb43875cbe50093f603a6e20a7056f37a660859c70ddb','Galaxy calibration changed');
+assert.equal(sha256(ap.slice(ap.indexOf('const MOBILE_AP_MEASUREMENTS'))),'f0bc22f6d3139dfa855b51522330461323730181722b5bff8dc24aedd9a68d86','Galaxy calibration changed');
+assert.equal(cli.measurements.length,5);
+assert.equal(sha256(JSON.stringify(cli.measurements)),'fcbdbd86aec7a24cd2def0f92e7b55007fdfb32322142d722c11e0da71bed761','CLI measurement decomposition changed');
+console.log('Shipping evidence OK: 7 device profiles, 4 CLI memory profiles, 5 unchanged decompositions');
 assert.equal(sha256(read('package-lock.json')),'224ec23cc46d04c51e7928d093605cbc9b8a52a2c96bc4660bcf6ecf5a8b4bb1','Dependency snapshot changed');
 console.log('Evidence OK: 4 mobile estimates, 3 NVIDIA PDFs, DGX Spark hardware reference, 3 favicons, Peak '+H.PEAK_MIN+'..'+H.PEAK_MAX);
 for(const [id,c] of Object.entries(H.COMPUTE)){

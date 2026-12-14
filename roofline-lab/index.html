@@ -114,17 +114,17 @@ const MEM = {
     x2extreme:{
       evidenceUrls:["https://www.notebookcheck.net/Qualcomm-Snapdragon-X2-Elite-Extreme-Analysis-Benchmarks-Efficiency-Serious-rival-for-Apple-and-a-problem-for-AMD-Intel.1266974.0.html"],
       evidenceLabels:["Notebookcheck · Zenbook A16 · LPDDR5X-9523"],
-      bandwidthNote:'LPDDR5X-9523 · 192-bit · 228 GB/s'
+      bandwidthNote:'Zenbook A16 48 GB 리뷰 · LPDDR5X 9523 MT/s · 192-bit · 228 GB/s · 프리셋은 중상위 용량 64 GB 가정 (Snapdragon X2 최대 128 GB)'
     },
     qualcomm80:{
       evidenceUrls:["https://www.notebookcheck.net/Qualcomm-Snapdragon-X2-Elite-Extreme-Analysis-Benchmarks-Efficiency-Serious-rival-for-Apple-and-a-problem-for-AMD-Intel.1266974.0.html"],
       evidenceLabels:["Notebookcheck · Zenbook A14 · LPDDR5X-9523"],
-      bandwidthNote:'LPDDR5X-9523 · 128-bit · 152 GB/s'
+      bandwidthNote:'Zenbook A14 32 GB 리뷰 · LPDDR5X 9523 MT/s · 128-bit · 152 GB/s · 프리셋은 중상위 용량 64 GB 가정 (Snapdragon X2 최대 128 GB)'
     },
     panther:{
       evidenceUrls:["https://www.notebookcheck.net/Intel-Panther-Lake-Core-Ultra-X9-388H-performance-analysis-Outpaces-Arrow-Lake-and-exceeds-Zen-5-in-efficiency.1212583.0.html"],
       evidenceLabels:["Notebookcheck · Core Ultra X9 388H"],
-      bandwidthNote:'LPDDR5X-9600 · 128-bit · 153.6 GB/s'
+      bandwidthNote:'Zenbook Duo UX8407 32 GB 리뷰 · LPDDR5X 9600 MT/s · 128-bit · 153.6 GB/s · 프리셋은 중상위 용량 64 GB 가정 (Panther Lake X 최대 96 GB)'
     },
     lunar:{
       evidenceUrls:["https://www.notebookcheck.net/Intel-Core-Ultra-9-288V-Processor-Benchmarks-and-Specs.856335.0.html"],
@@ -132,30 +132,30 @@ const MEM = {
       bandwidthNote:'LPDDR5X-8533 · 128-bit · 136.5 GB/s'
     },
     sm8850:{
-      evidenceUrls:["https://arxiv.org/html/2606.13740v1", "https://www.notebookcheck.net/Qualcomm-Snapdragon-8-Elite-Gen-5-for-Galaxy-Processor-Benchmarks-and-Specs.1271123.0.html"],
-      evidenceLabels:["arXiv:2606.13740 · SM8850 Hexagon NPU profiling", "Notebookcheck · Snapdragon 8 Elite Gen 5 for Galaxy"],
-      bandwidthNote:'89.4 INT8 TOPS · 16 GB 구성 · 5300 MHz × 2 × (4 × 16 bit) ÷ 8 ≈ 84.8 GB/s'
+      evidenceUrls:["https://arxiv.org/html/2606.13740v1", "https://www.notebookcheck.net/OnePlus-15-Top-tier-variant-has-a-hidden-RAM-speed-boost.1163436.0.html", "https://www.notebookcheck.net/Qualcomm-Snapdragon-8-Elite-Gen-5-for-Galaxy-Processor-Benchmarks-and-Specs.1271123.0.html"],
+      evidenceLabels:["arXiv:2606.13740 · SM8850 Hexagon NPU profiling", "Notebookcheck · OnePlus 15 16 GB LPDDR5X Ultra+ 10667 Mbps", "Notebookcheck · SM8850 64-bit 5300 MHz"],
+      bandwidthNote:'89.4 INT8 TOPS · OnePlus 15 16 GB (LPDDR5X Ultra+ 10667 Mbps) · SM8850 4×16-bit 5300 MHz 버스 상한 84.8 GB/s (이론 최대 84.8 GB/s; 12 GB 모델 LPDDR5X Ultra 9600 Mbps = 76.8 GB/s)'
     },
     sm8750:{
-      evidenceUrls:["https://arxiv.org/html/2606.13740v1", "https://www.notebookcheck.net/Qualcomm-Snapdragon-8-Elite-for-Galaxy-Processor-Benchmarks-and-Specs.961308.0.html"],
-      evidenceLabels:["arXiv:2606.13740 · SM8750 Hexagon NPU profiling", "Notebookcheck · Snapdragon 8 Elite for Galaxy"],
-      bandwidthNote:'65.25 INT8 TOPS · LPDDR5X-9600 · 4800 MHz × 2 × (4 × 16 bit) ÷ 8 = 76.8 GB/s · SoC 최대 5300 MHz'
+      evidenceUrls:["https://arxiv.org/html/2606.13740v1", "https://www.notebookcheck.net/Qualcomm-Snapdragon-8-Elite-for-Galaxy-Processor-Benchmarks-and-Specs.961308.0.html", "https://www.notebookcheck.net/Samsung-confirms-Galaxy-S25-series-uses-Micron-RAM-and-storage.966354.0.html"],
+      evidenceLabels:["arXiv:2606.13740 · SM8750 Hexagon NPU profiling", "Notebookcheck · Snapdragon 8 Elite for Galaxy 4×16-bit LPDDR5X-4800", "Notebookcheck · Galaxy S25 Micron LPDDR5X"],
+      bandwidthNote:'65.25 INT8 TOPS · Galaxy S25 Ultra (Snapdragon 8 Elite for Galaxy 4×16-bit LPDDR5X-9600 / 4800 MHz 기준 기기별 구성 가정 · 제조사 표 MT/s 미기재) 76.8 GB/s (이론 최대 84.8 GB/s · SM8750 5300 MHz)'
     },
     dimensity9500:{
-      evidenceUrls:["https://www.techinsights.com/blog/dimensity-9500-debuts-arm-c1-cores-and-dual-npu", "https://www.vivo.com/en/products/param/x300-pro"],
-      evidenceLabels:["TechInsights · Dimensity 9500 NPU 990", "vivo X300 Pro · LPDDR5X Ultra"],
-      bandwidthNote:'100 INT8 TOPS · LPDDR5X Ultra 9600 MT/s × (4 × 16 bit) ÷ 8 = 76.8 GB/s · SoC 최대 10667 MT/s'
+      evidenceUrls:["https://www.techinsights.com/blog/dimensity-9500-debuts-arm-c1-cores-and-dual-npu", "https://www.vivo.com/en/products/param/x300-pro", "https://www.notebookcheck.net/OnePlus-15-Top-tier-variant-has-a-hidden-RAM-speed-boost.1163436.0.html"],
+      evidenceLabels:["TechInsights · Dimensity 9500 NPU 990 100 TOPS", "vivo X300 Pro · 16 GB LPDDR5X Ultra", "Notebookcheck · LPDDR5X Ultra 9600 / Ultra+ 10667 Mbps"],
+      bandwidthNote:'100 INT8 TOPS · vivo X300 Pro 표준 16 GB (LPDDR5X Ultra 4×16-bit · 9600 Mbps 등급 매핑 가정, 공식 표 Mbps 미기재) 76.8 GB/s (이론 최대 85.3 GB/s · LPDDR5X-10667 / 포토그래퍼 에디션 Ultra Pro)'
     },
     a19pro:{
       evidenceUrls:["https://en.wikipedia.org/wiki/Apple_A19", "https://www.notebookcheck.net/Apple-A19-Pro-Processor-Benchmarks-and-Specs.1126974.0.html"],
       evidenceLabels:["Wikipedia · Apple A19", "Notebookcheck · Apple A19 Pro"],
-      bandwidthNote:'35 INT8 TOPS · 12 GB · LPDDR5X-9600 · 9.6 Gb/s × 64 bit ÷ 8 = 76.8 GB/s (제3자 추정치)'
+      bandwidthNote:'35 INT8 TOPS · iPhone 17 Pro 12 GB · LPDDR5X 9600 MT/s × 64-bit ÷ 8 = 76.8 GB/s (제3자 추정치)'
     },
     m3ultra:{
       sourceLabel:"Apple Support · 819 GB/s",
       evidenceUrls:["https://www.apple.com/newsroom/2025/03/apple-reveals-m3-ultra-taking-apple-silicon-to-a-new-extreme/"],
       evidenceLabels:["Apple Newsroom · M3 Ultra 512 GB"],
-      bandwidthNote:'Apple Support · M3 Ultra 819 GB/s'
+      bandwidthNote:'512 GB 통합 메모리 · 819 GB/s (이론 최대 819 GB/s)'
     },
     rtx5090:{
       evidenceUrls:["https://images.nvidia.com/aem-dam/Solutions/geforce/blackwell/nvidia-rtx-blackwell-gpu-architecture.pdf"],
@@ -188,7 +188,7 @@ const MEM = {
     return Object.hasOwn(COMPUTE,system)?COMPUTE[system].defaultPrecision:COMPUTE.custom.defaultPrecision;
   }
   // Specify dense and sparse independently. No precision inherits a rate from another.
-  function add(id,name,group,source,sourceUrl,defaultPrecision,rates,note,memory,bw,bus,servingId,device,theoreticalBw=bw){
+  function add(id,name,group,source,sourceUrl,defaultPrecision,rates,note,memory,bw,bus,servingId,device,theoreticalBw=servingId?bw:undefined){
     const platform=Boolean(servingId), estimated=group===phone;
     const confidence=estimated?'third-party':'official';
     const refs=evidence[id]||{};
@@ -236,14 +236,14 @@ const MEM = {
     "ASUS Zenbook S 14 (UX5406 · Core Ultra 9 288V)");
   add('m5max','Apple M5 Max (128 GB)',ai,'Apple','https://support.apple.com/en-us/126318',
     'fp16',{},'40-core GPU · Neural Engine · Peak 미공개',128,614,'LPDDR5X','apple-macbook-pro-m5-max-128',
-    "MacBook Pro 16\" (M5 Max · 40-core GPU · 128 GB)");
+    "MacBook Pro 14\"/16\" (M5 Max · 40-core GPU · 128 GB)");
 
   add('sm8850','Snapdragon 8 Elite Gen 5',phone,'Qualcomm',snapdragon+'snapdragon-8-elite-gen-5',
     'int8',{int8:[89.4]},'Hexagon NPU · 공식 자료는 세대 간 개선율만 공개',16,84.8,'LPDDR5X 64-bit','snapdragon-8-elite-gen-5',
-    "Samsung Galaxy S26 Ultra / OnePlus 15 (16 GB)");
+    "OnePlus 15 (16 GB · LPDDR5X Ultra+)");
   add('sm8750','Snapdragon 8 Elite',phone,'Qualcomm',snapdragon+'snapdragon-8-elite-mobile-platform',
     'int8',{int8:[65.25]},'Hexagon NPU · 공식 자료는 세대 간 개선율만 공개',16,76.8,'LPDDR5X 64-bit','snapdragon-8-elite',
-    "Samsung Galaxy S25 Ultra",84.8);
+    "Samsung Galaxy S25 Ultra (LPDDR5X-9600 · 기기별 구성 가정)",84.8);
   add('dimensity9500','MediaTek Dimensity 9500',phone,'MediaTek','https://www.mediatek.com/products/smartphones/mediatek-dimensity-9500',
     'int8',{int8:[100]},'NPU 990 · 공식 자료는 구조와 세대 간 개선율만 공개',16,76.8,'LPDDR5X 64-bit','mediatek-dimensity-9500',
     "vivo X300 Pro (표준 16 GB · LPDDR5X Ultra)",85.3);

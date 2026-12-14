@@ -175,3 +175,37 @@ test('Lab imports shipping values and retains an explicit legacy bandwidth overr
     if(bw!==76.8)assert.match(by('hw-details').textContent,/직접 변경/);
   }
 });
+
+test('automatic RAM labels follow Halo and Spark through URL and experiment restore without changing auto',async()=>{
+  const {by,input,location}=dashboard();
+  for(const [system,bw] of [['halo',256],['spark',273]]){
+    input('system',system);
+    const check=get=>{
+      assert.equal(get('ram').value,'auto');
+      assert.equal(Number(get('bw').value),bw);
+      assert.ok(get('ram').selectedOptions[0].textContent.includes(bw+' GB/s (이론 최대 '+bw+' GB/s)'),system);
+    };
+    check(by);
+    assert.equal(location.searchParams.get('ram'),'auto');
+    check(dashboard(location.search).by);
+    const current={system,ram:'auto',bw};
+    for(const legacy of ['edge','large','custom']){
+      input('system',legacy);
+      assert.equal(by('ram').value,'auto');
+      assert.equal(by('ram').selectedOptions[0].textContent,'기본값 / 직접 입력',legacy);
+    }
+    const file=by('experiment-file');
+    file.files=[{size:500,text:async()=>JSON.stringify({schema:'moe-experiment/2',saved:[],rows:[],screen:'overview',current})}];
+    await file.onchange();
+    check(by);
+  }
+});
+
+test('Apple profiles distinguish the M3 Ultra sources and list both M5 Max sizes',()=>{
+  const {by,input}=dashboard('?system=m3ultra');
+  assert.equal(by('hw-source').textContent,'Apple Support · 819 GB/s');
+  assert.doesNotMatch(by('hw-evidence-links').textContent,/Apple Support/);
+  assert.ok(by('hw-evidence-links').textContent.includes('512 GB 통합 메모리 · 819 GB/s (이론 최대 819 GB/s)'));
+  input('system','m5max');
+  assert.ok(by('hw-details').textContent.includes('MacBook Pro 14"/16"'));
+});

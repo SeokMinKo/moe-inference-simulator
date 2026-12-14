@@ -51,7 +51,24 @@ test('new mobile entries are estimates without measurement anchors',()=>{
     assert.equal(h.gpu.peak.fp16TFLOPS,null);
     assert.ok(!mobile.MOBILE_AP_MEASUREMENTS.some(m=>m.hardwareId===id));
   }
-  assert.equal(mobile.MOBILE_AP_HARDWARE.sm8850_galaxy.memory.theoreticalGBs,null);
+});
+
+test('calibration CLI preserves five Galaxy measurements and uses the four browser memory profiles',()=>{
+  const {execFileSync}=require('node:child_process');
+  const cli=JSON.parse(execFileSync(process.execPath,[require.resolve('../serving/tools/mobile-ap-calibrate.cjs')]));
+  const keys={sm8750:'sm8750_galaxy',sm8850:'sm8850_galaxy',dimensity9500:'dimensity_9500',a19pro:'apple_a19_pro'};
+  for(const [id,key] of Object.entries(keys)){
+    const {memory}=cli.hardware[key], c=H.COMPUTE[id];
+    assert.deepEqual([memory.shippingGBs,memory.theoreticalGBs,memory.device],[c.bw,c.theoreticalBw,c.device],key);
+    assert.equal(memory.evidence,'third-party-derived');
+    for(const field of ['evidenceUrls','evidenceLabels','bandwidthNote'])assert.deepEqual(memory[field],c[field],key+' '+field);
+  }
+  assert.equal(cli.measurements.length,5);
+  assert.deepEqual(cli.measurements,mobile.MOBILE_AP_MEASUREMENTS.map(row=>({
+    ...row,decomposition:mobile.decomposeMeasurement(row)
+  })));
+  assert.equal(cli.hardware.sm8850_galaxy.deviceFamily,'Galaxy S26');
+  assert.equal(cli.measuredDenseGpuCpu.hardwareId,'sm8850_galaxy');
 });
 test('Batch uses the shared catalog and clears unavailable phase rates',()=>{
   const {el,set,click}=boot();
