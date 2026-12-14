@@ -6,8 +6,11 @@ const path=require('node:path');
 const H=require('../hardware.js');
 const read=file=>fs.readFileSync(path.join(__dirname,'..',file),'utf8');
 const targets=require('../tests/hardware-targets.cjs');
-const serving=vm.runInNewContext(read('serving/ui.js')+'\nJSON.stringify(GUIDED_HW_PRESETS)');
+const serving=vm.runInNewContext(read('serving/ui.js')+'\nJSON.stringify(GUIDED_HW_PRESETS)',{}, {filename:'serving/ui.js'});
 const presets=JSON.parse(serving);
+const spark=presets['nvidia-dgx-spark-128'];
+assert.equal(spark.sourceUrl,'https://www.nvidia.com/en-us/products/workstations/dgx-spark/');
+assert.deepEqual(spark.values,{arch:'unified',host:128,dramBW:273});
 const picker=read('serving/index.html').split('id="hardwarePreset"')[1].split('</select>')[0];
 const docs=read('serving/docs/hardware-presets.md');
 const catalog=read('hardware.js').trim();
@@ -28,9 +31,15 @@ const evidence={
   sm8750:["https://arxiv.org/html/2606.13740v1"],
   dimensity9500:["https://nanoreview.net/en/soc/mediatek-dimensity-9500"],
   a19pro:["https://en.wikipedia.org/wiki/Apple_A19","https://nanoreview.net/en/soc/apple-a19-pro"],
+  spark:["https://docs.nvidia.com/dgx/dgx-spark/hardware.html"],
+  thor:["https://developer.nvidia.com/downloads/assets/embedded/secure/jetson/thor/docs/jetson-thor-series-modules-datasheet_ds-11945-001.pdf"],
   rtx5090:["https://images.nvidia.com/aem-dam/Solutions/geforce/blackwell/nvidia-rtx-blackwell-gpu-architecture.pdf"],
   rtxpro6000:["https://www.nvidia.com/content/dam/en-zz/Solutions/design-visualization/quadro-product-literature/pdf/NVIDIA-RTX-Blackwell-PRO-GPU-Architecture-v1_1.pdf"]
 };
+assert.equal(H.COMPUTE.a19pro.bw,9.6*64/8);
+assert.match(H.COMPUTE.thor.precisions.int8.note,/각주 5/);
+assert.equal(H.rate(H.COMPUTE.thor.precisions.fp16),null);
+assert.match(H.COMPUTE.rtxpro6000.precisions.int4.note,/4,000 TOPS sparse/);
 const mobile=require('../serving/mobile-ap-roofline.js').MOBILE_AP_HARDWARE;
 function checkEvidence(id,entry){
   assert.ok(evidence[id],id+' missing approved numeric references');
@@ -61,6 +70,7 @@ for(const tier of Object.values(H.MEM)){
 }
 for(const [id,key] of [['dimensity9500','dimensity_9500'],['a19pro','apple_a19_pro']]){
   checkEvidence(id,mobile[key]);
+  assert.equal(mobile[key].bandwidthNote,H.COMPUTE[id].bandwidthNote);
   assert.equal(mobile[key].memory.theoreticalGBs,H.COMPUTE[id].bw);
   assert.equal(mobile[key].npu.peak.int8TOPS,H.COMPUTE[id].peak);
 }
@@ -71,7 +81,7 @@ assert.deepEqual([H.PEAK_MIN,H.PEAK_MAX],[0.01,100000]);
 assert.deepEqual(require('../diagnosis.js').limits.peak,[H.PEAK_MIN,H.PEAK_MAX]);
 assert.ok(roof.includes('id="peak-override" type="number" min="'+H.PEAK_MIN+'" max="'+H.PEAK_MAX+'"'));
 assert.ok(read('silicon.js').includes(H.COMPUTE.halo.sourceUrl));
-console.log('Evidence OK: 4 mobile estimates, 2 NVIDIA PDFs, 3 favicons, Peak '+H.PEAK_MIN+'..'+H.PEAK_MAX);
+console.log('Evidence OK: 4 mobile estimates, 3 NVIDIA PDFs, DGX Spark hardware reference, 3 favicons, Peak '+H.PEAK_MIN+'..'+H.PEAK_MAX);
 for(const [id,c] of Object.entries(H.COMPUTE)){
   assert.deepEqual(Object.keys(c.precisions),keys,id);
   assert.equal(H.rate(c.precisions[c.defaultPrecision]),c.peak,id);

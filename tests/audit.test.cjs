@@ -199,7 +199,7 @@ test('Roofline separates compute precision, manual overrides, sharing and weight
   assert.ok(!doc.querySelector('#apply-hardware').hasAttribute('href'));
   change('#peak-override','12.5','input');
   const q=new URL(doc.querySelector('#apply-hardware').getAttribute('href'),'https://example.org').searchParams;
-  assert.deepEqual(['system','precision','peak','memory','bw'].map(k=>q.get(k)),['a19pro','fp16','12.5','12','75.8']);
+  assert.deepEqual(['system','precision','peak','memory','bw'].map(k=>q.get(k)),['a19pro','fp16','12.5','12','76.8']);
   assert.equal(roofline('?'+share()).state.peakOverride,12.5);
   change('#compute-precision','int8');
   assert.equal(api.getState().peakOverride,null);
@@ -232,9 +232,22 @@ test('R2: Roofline rejects invalid overrides before computing or applying anythi
 });
 test('R2: Roofline labels manufacturer and numeric sources separately',()=>{
   const H=require('../hardware.js');
-  for(const id of ['sm8850','sm8750','a19pro','dimensity9500','rtx5090','rtxpro6000']){
+  for(const id of ['sm8850','sm8750','a19pro','dimensity9500','rtx5090','rtxpro6000','thor','spark']){
     const {doc}=roofline('?compute='+id);
     assert.equal(doc.querySelector('#compute-source').getAttribute('href'),H.COMPUTE[id].sourceUrl);
     assert.deepEqual([...doc.querySelectorAll('#compute-evidence a')].map(a=>a.getAttribute('href')),H.COMPUTE[id].evidenceUrls);
   }
+});
+
+test('R3: Thor FP16 has no Roofline or apply link until the user supplies a Peak',()=>{
+  const {doc}=roofline('?compute=thor&precision=fp16');
+  const link=doc.querySelector('#apply-hardware');
+  assert.match(doc.querySelector('#compute-trust').textContent,/미공개/);
+  assert.equal(doc.querySelector('#metric-peak').textContent,'—');
+  assert.equal(link.hasAttribute('href'),false);
+  const input=doc.querySelector('#peak-override');
+  input.value='42.25';
+  input.dispatchEvent(new doc.defaultView.Event('input'));
+  const q=new URL(link.getAttribute('href'),'https://example.org').searchParams;
+  assert.deepEqual(['system','precision','peak'].map(k=>q.get(k)),['thor','fp16','42.25']);
 });

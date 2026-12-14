@@ -37,10 +37,10 @@ const MOBILE_AP_HARDWARE = Object.freeze({
       bandwidthNote:'100 INT8 TOPS · LPDDR5X 10667 MT/s × (4 × 16 bit) ÷ 8 ≈ 85.3 GB/s'
     }),
   apple_a19_pro: mobileEstimate('apple_a19_pro', 'Apple A19 Pro', 'iPhone 17 Pro / Pro Max', '16-core Neural Engine',
-    35, 75.8, 'https://www.apple.com/iphone-17-pro/specs/', {
+    35, 76.8, 'https://www.apple.com/iphone-17-pro/specs/', {
       evidenceUrls:["https://en.wikipedia.org/wiki/Apple_A19","https://nanoreview.net/en/soc/apple-a19-pro"],
       evidenceLabels:["Wikipedia · Apple A19","NanoReview · Apple A19 Pro"],
-      bandwidthNote:'35 INT8 TOPS · 12 GB · LPDDR5X-9600 64-bit · 75.8 GB/s (제3자 추정치)'
+      bandwidthNote:'35 INT8 TOPS · 12 GB · LPDDR5X-9600 · 9.6 Gb/s × 64 bit ÷ 8 = 76.8 GB/s (제3자 추정치)'
     }),
   sm8750_galaxy: Object.freeze({
     id: 'sm8750_galaxy',

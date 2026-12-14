@@ -37,7 +37,7 @@ test('precision changes discard old overrides, preserve workload and gate benchm
   }
 });
 test('new mobile entries are estimates without measurement anchors',()=>{
-  for(const [id,peak,bw] of [['dimensity_9500',100,85.3],['apple_a19_pro',35,75.8]]){
+  for(const [id,peak,bw] of [['dimensity_9500',100,85.3],['apple_a19_pro',35,76.8]]){
     const h=mobile.MOBILE_AP_HARDWARE[id];
     assert.equal(h.npu.peak.int8TOPS,peak);
     assert.equal(h.npu.evidence,'third-party');
@@ -129,7 +129,7 @@ test('R2: Batch restores direct and nested precision and links estimate sources 
   assert.equal(el('precision').value,'int8');
   assert.equal(location.searchParams.get('precision'),'int8');
   assert.equal(Number(el('decodeTops').value),89.4);
-  for(const system of ['sm8750','sm8850','a19pro','dimensity9500','rtx5090','rtxpro6000']){
+  for(const system of ['sm8750','sm8850','a19pro','dimensity9500','rtx5090','rtxpro6000','thor','spark']){
     set('system',system);
     const c=H.COMPUTE[system];
     const links=Array.from(el('hardware-links').querySelectorAll('a'),a=>a.getAttribute('href'));
@@ -156,4 +156,13 @@ test('R2: both offline heads include one empty favicon and Halo references its p
     assert.equal(read(file).split('</head>')[0].split('<link rel="icon" href="data:,">').length,2,file);
   }
   assert.ok(read('silicon.js').includes(H.COMPUTE.halo.sourceUrl));
+});
+
+test('R3: published NVIDIA rates retain their source context and A19 Pro uses its 64-bit bus',()=>{
+  const {thor,rtxpro6000,a19pro}=H.COMPUTE;
+  assert.equal(a19pro.bw,9.6*64/8);
+  assert.match(a19pro.bandwidthNote,/76\.8 GB\/s/);
+  assert.match(rtxpro6000.precisions.int4.note,/4,000 TOPS sparse/);
+  assert.match(thor.precisions.int8.note,/각주 5/);
+  assert.equal(H.rate(thor.precisions.fp16),null);
 });

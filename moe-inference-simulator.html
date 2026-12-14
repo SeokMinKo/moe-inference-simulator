@@ -83,16 +83,26 @@ const MEM = {
     a19pro:{
       evidenceUrls:["https://en.wikipedia.org/wiki/Apple_A19","https://nanoreview.net/en/soc/apple-a19-pro"],
       evidenceLabels:["Wikipedia · Apple A19","NanoReview · Apple A19 Pro"],
-      bandwidthNote:'35 INT8 TOPS · 12 GB · LPDDR5X-9600 64-bit · 75.8 GB/s (제3자 추정치)'
+      bandwidthNote:'35 INT8 TOPS · 12 GB · LPDDR5X-9600 · 9.6 Gb/s × 64 bit ÷ 8 = 76.8 GB/s (제3자 추정치)'
     },
     rtx5090:{
       evidenceUrls:["https://images.nvidia.com/aem-dam/Solutions/geforce/blackwell/nvidia-rtx-blackwell-gpu-architecture.pdf"],
       evidenceLabels:["NVIDIA RTX Blackwell Whitepaper · Appendix A (PDF)"],
       bandwidthNote:'GDDR7 512-bit · 1792 GB/s'
     },
+    spark:{
+      evidenceUrls:["https://docs.nvidia.com/dgx/dgx-spark/hardware.html"],
+      evidenceLabels:["NVIDIA DGX Spark · Hardware"],
+      bandwidthNote:'128 GB · LPDDR5X 256-bit · 273 GB/s · 1 PFLOP FP4 sparse'
+    },
+    thor:{
+      evidenceUrls:["https://developer.nvidia.com/downloads/assets/embedded/secure/jetson/thor/docs/jetson-thor-series-modules-datasheet_ds-11945-001.pdf"],
+      evidenceLabels:["NVIDIA Jetson Thor DS-11945-001 (PDF)"],
+      bandwidthNote:'Jetson T5000 MAXN 130W · 128 GB · 273 GB/s · 각주 5에 따라 FP8 TFLOPS = INT8 TOPS'
+    },
     rtxpro6000:{
       evidenceUrls:["https://www.nvidia.com/content/dam/en-zz/Solutions/design-visualization/quadro-product-literature/pdf/NVIDIA-RTX-Blackwell-PRO-GPU-Architecture-v1_1.pdf"],
-      evidenceLabels:["NVIDIA RTX Blackwell PRO GPU Architecture (PDF)"],
+      evidenceLabels:["NVIDIA RTX Blackwell PRO GPU Architecture · Table 4, pp. 46–47 (PDF)"],
       bandwidthNote:'GDDR7 ECC 512-bit · 1792 GB/s'
     }
   };
@@ -154,7 +164,7 @@ const MEM = {
   add('dimensity9500','MediaTek Dimensity 9500',phone,'MediaTek','https://www.mediatek.com/products/smartphones/mediatek-dimensity-9500',
     'int8',{int8:[100]},'NPU 990 · 공식 자료는 구조와 세대 간 개선율만 공개',16,85.3,'LPDDR5X 64-bit','mediatek-dimensity-9500');
   add('a19pro','Apple A19 Pro',phone,'Apple','https://www.apple.com/iphone-17-pro/specs/',
-    'int8',{int8:[35]},'iPhone 17 Pro · 16-core Neural Engine · 공식 Peak 미공개',12,75.8,'LPDDR5X-9600','apple-a19-pro');
+    'int8',{int8:[35]},'iPhone 17 Pro · 16-core Neural Engine · 공식 Peak 미공개',12,76.8,'LPDDR5X-9600','apple-a19-pro');
 
   add('m3ultra','Apple M3 Ultra (512 GB)',workstation,'Apple','https://support.apple.com/en-us/122211',
     'fp16',{},'80-core GPU · Neural Engine · Peak 미공개',512,819,'LPDDR5','apple-mac-studio-m3-ultra-512');
@@ -165,14 +175,17 @@ const MEM = {
     {fp16:[209.5,419],fp8:[419,838],int8:[838,1676,'Tensor · INT32 누적'],int4:[1676,3352,'FP4 Tensor']},
     'Tensor · FP32 누적',32,1792,'GDDR7 512-bit','nvidia-rtx-5090-32');
   add('rtxpro6000','NVIDIA RTX PRO 6000 Blackwell Workstation (96 GB)',workstation,'NVIDIA',
-    nvidia+'products/workstations/professional-desktop-gpus/rtx-pro-6000/','int4',{int4:[2000,4000]},
-    'Workstation Edition · FP4 Tensor',96,1792,'GDDR7 ECC','nvidia-rtx-pro-6000-96');
+    nvidia+'products/workstations/professional-desktop-gpus/rtx-pro-6000/','int4',
+    {fp16:[503.8,1007.6],fp8:[1007.6,2015.2],int8:[1007.6,2015.2],
+      int4:[2015.2,4030.4,'600W Workstation Edition · FP4 Tensor · 제품 페이지 반올림 표기 4,000 TOPS sparse']},
+    '600W Workstation Edition · Tensor · Appendix A, Table 4',96,1792,'GDDR7 ECC 512-bit','nvidia-rtx-pro-6000-96');
   add('r9700','AMD Radeon AI PRO R9700 (32 GB)',workstation,'AMD',amd+'radeon-ai-pro/ai-9000-series/amd-radeon-ai-pro-r9700.html',
     'fp16',{fp16:[191,383],fp8:[383,766],int8:[383,766],int4:[766,1531]},'RDNA 4 Matrix',32,640,'GDDR6 256-bit','amd-radeon-ai-pro-r9700-32');
   add('w7900','AMD Radeon PRO W7900 (48 GB)',workstation,'AMD',amd+'radeon-pro/w7900.html',
     'fp16',{fp16:[123],int8:[123],int4:[245]},'RDNA 3 Matrix',48,864,'GDDR6 ECC','amd-radeon-pro-w7900-48');
-  add('thor','NVIDIA Jetson AGX Thor (128 GB)',workstation,'NVIDIA DS-11945-001',nvidia+'autonomous-machines/embedded-systems/jetson-thor/',
-    'int4',{fp16:[258.5,517],fp8:[517,1035],int8:[517.5,1035],int4:[1035,2070]},'Jetson T5000 · MAXN 130W',128,273,'LPDDR5X 256-bit','nvidia-jetson-agx-thor-128');
+  add('thor','NVIDIA Jetson AGX Thor (128 GB)',workstation,'NVIDIA',nvidia+'autonomous-machines/embedded-systems/jetson-thor/',
+    'int4',{fp8:[517,1035],int8:[517,1035,'DS-11945-001 각주 5 · FP8 TFLOPS = INT8 TOPS'],int4:[1035,2070]},
+    'Jetson T5000 · MAXN 130W',128,273,'LPDDR5X 256-bit','nvidia-jetson-agx-thor-128');
 
   add('edge','Mobile · 16 GB','Systems','Lab model',null,'int8',{int8:[45]},'기존 가상 시스템 가정',16,85);
   add('large','Unified · 512 GB','Systems','Lab model',null,'int8',{int8:[120]},'기존 가상 시스템 가정',512,800);

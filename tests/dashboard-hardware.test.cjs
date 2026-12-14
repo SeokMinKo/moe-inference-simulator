@@ -75,7 +75,7 @@ test('R2: invalid precision normalizes on load and reload, including manual-only
 test('R2: product and numeric evidence links follow the selected accelerator',()=>{
   const {by,input}=dashboard();
   const H=require('../hardware.js');
-  for(const id of ['sm8850','sm8750','dimensity9500','a19pro','rtx5090','rtxpro6000']){
+  for(const id of ['sm8850','sm8750','dimensity9500','a19pro','rtx5090','rtxpro6000','thor','spark']){
     input('system',id);
     const c=H.COMPUTE[id];
     assert.equal(by('hw-source').getAttribute('href'),c.sourceUrl);
@@ -115,4 +115,31 @@ test('R2: switching to a manual-only device also replaces stale memory in the ad
   assert.equal(restored.by('memory').value,'128');
   assert.equal(restored.by('bw').value,'614');
   assert.equal(restored.by('peak').value,'');
+});
+
+test('R3: Thor FP16 requires a manual Peak and changing precision discards it',()=>{
+  const {by,input,location}=dashboard('?system=thor');
+  assert.equal(by('precision').value,'int4');
+  assert.equal(by('peak').value,'1035');
+  input('precision','fp16');
+  assert.equal(by('peak').value,'');
+  assert.match(by('hw-trust').textContent,/미공개/);
+  assert.equal(by('system-flow'),null);
+  assert.equal(by('share').disabled,true);
+  input('peak','42.25');
+  assert.equal(by('share').disabled,false);
+  assert.equal(dashboard(location.search).by('peak').value,'42.25');
+  input('precision','int8');
+  assert.equal(by('peak').value,'517');
+  assert.match(by('system-flow').textContent,/517 TOPS/);
+});
+
+test('R3: RTX PRO 6000 selects dense Workstation rates across all four formats',()=>{
+  const {by,input}=dashboard('?system=rtxpro6000');
+  assert.equal(by('precision').value,'int4');
+  for(const [key,peak] of [['int4','2015.2'],['fp16','503.8'],['fp8','1007.6'],['int8','1007.6']]){
+    input('precision',key);
+    assert.equal(by('peak').value,peak);
+    assert.ok(by('hw-note').textContent.includes(key==='int8'?'TOPS':'TFLOPS'));
+  }
 });

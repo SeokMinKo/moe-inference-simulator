@@ -23,7 +23,7 @@ Component-only GPU targets do not define the host system. Selecting one therefor
 | Snapdragon 8 Elite Gen 5 | Unified, host 16 GB, DRAM 84.8 GB/s (third-party estimate) | SSD BW, latency/QD, runtime compute | https://www.qualcomm.com/products/mobile/snapdragon/smartphones/snapdragon-8-series-mobile-platforms/snapdragon-8-elite-gen-5 |
 | Snapdragon 8 Elite | Unified, host 16 GB, DRAM 84.8 GB/s (third-party estimate) | SSD BW, latency/QD, runtime compute | https://www.qualcomm.com/products/mobile/snapdragon/smartphones/snapdragon-8-series-mobile-platforms/snapdragon-8-elite-mobile-platform |
 | MediaTek Dimensity 9500 | Unified, host 16 GB, DRAM 85.3 GB/s (third-party estimate) | SSD BW, latency/QD, runtime compute | https://www.mediatek.com/products/smartphones/mediatek-dimensity-9500 |
-| Apple A19 Pro | Unified, host 12 GB, DRAM 75.8 GB/s (third-party estimate) | SSD BW, latency/QD, runtime compute | https://www.apple.com/iphone-17-pro/specs/ |
+| Apple A19 Pro | Unified, host 12 GB, DRAM 76.8 GB/s (third-party estimate) | SSD BW, latency/QD, runtime compute | https://www.apple.com/iphone-17-pro/specs/ |
 | NVIDIA RTX PRO 6000 Blackwell Workstation (96 GB) | Discrete, VRAM 96 GB | Host RAM/DRAM, effective PCIe, SSD BW, latency/QD, runtime compute | https://www.nvidia.com/en-us/products/workstations/professional-desktop-gpus/rtx-pro-6000/ |
 | AMD Radeon AI PRO R9700 (32 GB) | Discrete, VRAM 32 GB | Host RAM/DRAM, effective PCIe, SSD BW, latency/QD, runtime compute | https://www.amd.com/en/products/graphics/workstations/radeon-ai-pro/ai-9000-series/amd-radeon-ai-pro-r9700.html |
 | NVIDIA Jetson AGX Thor (128 GB) | Unified, host 128 GB, DRAM 273 GB/s | SSD BW, latency/QD, runtime compute | https://www.nvidia.com/en-us/autonomous-machines/embedded-systems/jetson-thor/ |
@@ -37,9 +37,11 @@ The product links above describe the hardware. The following references document
 | Snapdragon 8 Elite Gen 5 | 89.4 INT8 TOPS · LPDDR5X 5300 MHz × 2 × (4 × 16 bit) ÷ 8 ≈ 84.8 GB/s | [arXiv:2606.13740 · SM8850 Hexagon NPU profiling](https://arxiv.org/html/2606.13740v1) |
 | Snapdragon 8 Elite | 65.25 INT8 TOPS · LPDDR5X 5300 MHz × 2 × (4 × 16 bit) ÷ 8 ≈ 84.8 GB/s | [arXiv:2606.13740 · SM8750 Hexagon NPU profiling](https://arxiv.org/html/2606.13740v1) |
 | Dimensity 9500 | 100 INT8 TOPS · LPDDR5X 10667 MT/s × (4 × 16 bit) ÷ 8 ≈ 85.3 GB/s | [NanoReview · Dimensity 9500](https://nanoreview.net/en/soc/mediatek-dimensity-9500) |
-| Apple A19 Pro | 35 INT8 TOPS · 12 GB · LPDDR5X-9600 64-bit · 75.8 GB/s (third-party estimate) | [Wikipedia · Apple A19](https://en.wikipedia.org/wiki/Apple_A19) · [NanoReview · Apple A19 Pro](https://nanoreview.net/en/soc/apple-a19-pro) |
+| Apple A19 Pro | 35 INT8 TOPS · 12 GB · LPDDR5X-9600 · 9.6 Gb/s × 64 bit ÷ 8 = 76.8 GB/s (third-party estimate) | [Wikipedia · Apple A19](https://en.wikipedia.org/wiki/Apple_A19) · [NanoReview · Apple A19 Pro](https://nanoreview.net/en/soc/apple-a19-pro) |
 | GeForce RTX 5090 | GDDR7 512-bit · 1792 GB/s | [NVIDIA RTX Blackwell Whitepaper · Appendix A (PDF)](https://images.nvidia.com/aem-dam/Solutions/geforce/blackwell/nvidia-rtx-blackwell-gpu-architecture.pdf) |
-| RTX PRO 6000 Blackwell | GDDR7 ECC 512-bit · 1792 GB/s | [NVIDIA RTX Blackwell PRO GPU Architecture (PDF)](https://www.nvidia.com/content/dam/en-zz/Solutions/design-visualization/quadro-product-literature/pdf/NVIDIA-RTX-Blackwell-PRO-GPU-Architecture-v1_1.pdf) |
+| DGX Spark (GB10) | 128 GB · LPDDR5X 256-bit · 273 GB/s · 1 PFLOP FP4 sparse | [NVIDIA DGX Spark · Hardware](https://docs.nvidia.com/dgx/dgx-spark/hardware.html) |
+| Jetson AGX Thor | T5000 MAXN 130W · 128 GB · 273 GB/s. Dense / sparse rates are 517 / 1035 TFLOPS for FP8, 517 / 1035 TOPS for INT8 (footnote 5), and 1035 / 2070 TFLOPS for FP4. FP16 requires manual input. | [NVIDIA Jetson Thor DS-11945-001 (PDF)](https://developer.nvidia.com/downloads/assets/embedded/secure/jetson/thor/docs/jetson-thor-series-modules-datasheet_ds-11945-001.pdf) |
+| RTX PRO 6000 Blackwell | 600W Workstation Edition · 96 GB GDDR7 ECC 512-bit · 1792 GB/s. Dense / sparse rates are 503.8 / 1007.6 TFLOPS for FP16/BF16, 1007.6 / 2015.2 TFLOPS for FP8, 1007.6 / 2015.2 TOPS for INT8, and 2015.2 / 4030.4 TFLOPS for FP4 (rounded to 4,000 TOPS sparse on the product page). | [NVIDIA RTX Blackwell PRO GPU Architecture · Table 4, pp. 46–47 (PDF)](https://www.nvidia.com/content/dam/en-zz/Solutions/design-visualization/quadro-product-literature/pdf/NVIDIA-RTX-Blackwell-PRO-GPU-Architecture-v1_1.pdf) |
 
 ## Why some fields remain manual
 

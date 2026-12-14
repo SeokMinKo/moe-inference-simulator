@@ -1471,6 +1471,8 @@ test('R2: mobile estimates and GPU whitepapers use separate, safe source links',
     "nvidia-rtx-5090-32": [
         "https://images.nvidia.com/aem-dam/Solutions/geforce/blackwell/nvidia-rtx-blackwell-gpu-architecture.pdf"
     ],
+    "nvidia-dgx-spark-128": ["https://docs.nvidia.com/dgx/dgx-spark/hardware.html"],
+    "nvidia-jetson-agx-thor-128": ["https://developer.nvidia.com/downloads/assets/embedded/secure/jetson/thor/docs/jetson-thor-series-modules-datasheet_ds-11945-001.pdf"],
     "nvidia-rtx-pro-6000-96": [
         "https://www.nvidia.com/content/dam/en-zz/Solutions/design-visualization/quadro-product-literature/pdf/NVIDIA-RTX-Blackwell-PRO-GPU-Architecture-v1_1.pdf"
     ]
@@ -1478,6 +1480,8 @@ test('R2: mobile estimates and GPU whitepapers use separate, safe source links',
   for(const [id,urls] of Object.entries(references)){
     const summary=vm.runInContext(`applyGuidedHardwarePreset('${id}'); $('hardwarePresetSummary').innerHTML`,sandbox);
     for(const url of urls)assert.ok(summary.includes('href="'+url+'"'),id);
+    if(id==='apple-a19-pro')assert.ok(summary.includes('76.8 GB/s'));
+    if(id==='nvidia-dgx-spark-128')assert.ok(summary.includes('href="https://www.nvidia.com/en-us/products/workstations/dgx-spark/"'));
     assert.ok(summary.includes('GB/s'));
     assert.equal((summary.match(/href=/g)||[]).length,urls.length+1);
   }

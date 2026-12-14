@@ -107,6 +107,9 @@ const GUIDED_HW_PRESETS = Object.freeze({
   'nvidia-dgx-spark-128': Object.freeze({
     label: 'NVIDIA DGX Spark · 128 GB',
     sourceUrl: 'https://www.nvidia.com/en-us/products/workstations/dgx-spark/',
+    evidenceUrls:["https://docs.nvidia.com/dgx/dgx-spark/hardware.html"],
+    evidenceLabels:["NVIDIA DGX Spark · Hardware"],
+    bandwidthNote:'128 GB · LPDDR5X 256-bit · 273 GB/s · 1 PFLOP FP4 sparse',
     sourced: '128 GB coherent unified memory · 273 GB/s memory bandwidth',
     manual: 'effective SSD bandwidth, storage latency/QD, and model runtime compute calibration',
     values: Object.freeze({ arch: 'unified', host: 128, dramBW: 273 })
@@ -175,21 +178,25 @@ const GUIDED_HW_PRESETS = Object.freeze({
       bandwidthNote:'100 INT8 TOPS · LPDDR5X 10667 MT/s × (4 × 16 bit) ÷ 8 ≈ 85.3 GB/s'
     }),
   'apple-a19-pro': hardwareTarget('Apple A19 Pro',
-    'https://www.apple.com/iphone-17-pro/specs/', 12, 75.8, 'mobile', {
+    'https://www.apple.com/iphone-17-pro/specs/', 12, 76.8, 'mobile', {
       evidenceUrls:["https://en.wikipedia.org/wiki/Apple_A19","https://nanoreview.net/en/soc/apple-a19-pro"],
       evidenceLabels:["Wikipedia · Apple A19","NanoReview · Apple A19 Pro"],
-      bandwidthNote:'35 INT8 TOPS · 12 GB · LPDDR5X-9600 64-bit · 75.8 GB/s (제3자 추정치)'
+      bandwidthNote:'35 INT8 TOPS · 12 GB · LPDDR5X-9600 · 9.6 Gb/s × 64 bit ÷ 8 = 76.8 GB/s (제3자 추정치)'
     }),
   'nvidia-rtx-pro-6000-96': hardwareTarget('NVIDIA RTX PRO 6000 Blackwell Workstation (96 GB)',
     'https://www.nvidia.com/en-us/products/workstations/professional-desktop-gpus/rtx-pro-6000/', 96, null, 'discrete', {
       evidenceUrls:["https://www.nvidia.com/content/dam/en-zz/Solutions/design-visualization/quadro-product-literature/pdf/NVIDIA-RTX-Blackwell-PRO-GPU-Architecture-v1_1.pdf"],
-      evidenceLabels:["NVIDIA RTX Blackwell PRO GPU Architecture (PDF)"],
+      evidenceLabels:["NVIDIA RTX Blackwell PRO GPU Architecture · Table 4, pp. 46–47 (PDF)"],
       bandwidthNote:'GDDR7 ECC 512-bit · 1792 GB/s'
     }),
   'amd-radeon-ai-pro-r9700-32': hardwareTarget('AMD Radeon AI PRO R9700 (32 GB)',
     'https://www.amd.com/en/products/graphics/workstations/radeon-ai-pro/ai-9000-series/amd-radeon-ai-pro-r9700.html', 32, null, 'discrete'),
   'nvidia-jetson-agx-thor-128': hardwareTarget('NVIDIA Jetson AGX Thor (128 GB)',
-    'https://www.nvidia.com/en-us/autonomous-machines/embedded-systems/jetson-thor/', 128, 273)
+    'https://www.nvidia.com/en-us/autonomous-machines/embedded-systems/jetson-thor/', 128, 273, 'unified', {
+      evidenceUrls:["https://developer.nvidia.com/downloads/assets/embedded/secure/jetson/thor/docs/jetson-thor-series-modules-datasheet_ds-11945-001.pdf"],
+      evidenceLabels:["NVIDIA Jetson Thor DS-11945-001 (PDF)"],
+      bandwidthNote:'Jetson T5000 MAXN 130W · 128 GB · 273 GB/s · 각주 5에 따라 FP8 TFLOPS = INT8 TOPS'
+    })
 });
 
 const GUIDED_RESOURCE_LABELS = Object.freeze({
