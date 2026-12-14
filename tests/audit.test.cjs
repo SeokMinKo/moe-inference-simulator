@@ -42,13 +42,13 @@ function roofline(query) {
   Object.defineProperty(HTMLSelectElement.prototype, 'value', {configurable:true, value:'', writable:true});
   const scope = {document,window:{},location:{search:query},URLSearchParams};
   require('node:vm').runInNewContext(html.split('<script>')[1].split('</script>')[0],scope);
-  return {doc:document, state:scope.window.RooflineLab.getState()};
+  return {doc:document, api:scope.window.RooflineLab, state:scope.window.RooflineLab.getState()};
 }
 
 test('B4 current override does not alter the identical baseline preset or mask prefill overflow',()=>{
   const {doc}=roofline('?baseline=lp5x6&bwOverride=204.8&promptTokens=8192');
   assert.match(doc.querySelector('#roofline-note').textContent,/2(?:\.0+)?×/);
-  assert.match(doc.querySelectorAll('#model-body tr')[1].textContent,/초과/);
+  assert.match(Array.from(doc.querySelectorAll('#model-body tr')).find(row=>row.textContent.includes('QWEN3.8')).textContent,/초과/);
 });
 
 test('B5 unsupported shared parameters retain valid controls',()=>{
@@ -57,6 +57,54 @@ test('B5 unsupported shared parameters retain valid controls',()=>{
   assert.equal(state.context,4096);
   assert.equal(state.peakOverride,null);
   assert.equal(state.capOverride,null);
+});
+
+test('Roofline opens and resets to Qwen4, with both phases, sweep and working set in sync',()=>{
+  const {doc,api}=roofline('');
+  const current=()=>api.getState().selected;
+  assert.equal(current(),'qwen4');
+  for(const selector of ['#results','#decode-legend','#prefill-legend']){
+    const items=Array.from(doc.querySelectorAll(selector+' [data-model]'));
+    assert.deepEqual(items.map(x=>x.dataset.model),['qwen4','deepseek','qwen']);
+    assert.ok(items[0].classList.contains('active'));
+    assert.match(items[0].textContent,/Qwen4-35B-A3B/);
+  }
+  assert.equal(doc.querySelector('#sweep-name').textContent,'Qwen4-35B-A3B');
+  assert.match(doc.querySelector('#model-body tr').textContent,/QWEN4.*55[.]5B.*3[.]8B/);
+  assert.doesNotMatch(doc.body.innerHTML.split('<script>')[0],/GLM-5[.]3|glm5_next/i);
+  doc.querySelector('#results [data-model="qwen"]').click();
+  assert.equal(current(),'qwen');
+  assert.equal(doc.querySelector('#sweep-name').textContent,'Qwen3.8 Flash Next');
+  doc.querySelector('#reset').click();
+  assert.equal(current(),'qwen4');
+  assert.equal(roofline('?selected=qwen').state.selected,'qwen');
+  assert.equal(roofline('?selected=deepseek').state.selected,'deepseek');
+  const old=roofline('?selected=glm&batch=4');
+  assert.equal(old.state.selected,'qwen4');
+  assert.equal(old.state.batch,4);
+  assert.match(old.doc.querySelector('#lab-import').textContent,/Qwen4/);
+});
+
+test('Qwen4 ideal weight packing, sparse PLE traffic and hybrid cache across precisions',()=>{
+  for(const bits of [4,8,16]){
+    const {api}=roofline('?bits='+bits+'&batch=1&context=4096&promptTokens=128&routing=same');
+    const model=api.MODELS.find(m=>m.id==='qwen4');
+    assert.ok(model);
+    const q=Lab.models.qwen;
+    assert.deepEqual([model.mainB,model.activeB,model.k,model.expertCount],[q.total,q.activeB,q.active,q.experts]);
+    const d=api.calc(model),p=api.calcPrefill(model);
+    const stateBytes=30*32*128*128*4;
+    close(d.weightGB,55.5*bits/8);
+    close(d.kvCapacityGB,(4096*20480+1024*2560+stateBytes)/1e9);
+    close(d.bytesGB,3.8*bits/8+(2048*20480+1024*2560+4096)/1e9);
+    close(p.kvCapacityGB,(128*20480+32*2560+stateBytes)/1e9);
+    close(p.bytesGB,3.8*bits/8+(128*20480+32*2560+128*4096)/1e9);
+    assert.ok(p.tps>0 && d.tps>0);
+    close(api.calcPrefill(model,undefined,2).kvCapacityGB,2*p.kvCapacityGB);
+  }
+  const {api}=roofline('?routing=disjoint&batch=32');
+  const d=api.calc(api.MODELS[0]);
+  close(d.sharedB+d.unionB,35);
 });
 
 test('A3 mixed steps respect overlap among decoding requests',()=>{

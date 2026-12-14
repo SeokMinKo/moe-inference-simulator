@@ -1098,7 +1098,7 @@
     let data;
     if(kind==='serving')data={...X.serving(v,r),common:1};
     if(kind==='batch')data=X.batch(v,r);
-    if(kind==='roof')data={capOverride:v.memory,bwOverride:v.bw,peakOverride:v.peak,batch:v.batch,bits:v.bits,
+    if(kind==='roof')data={...(v.model==='qwen'?{selected:'qwen4'}:{}),capOverride:v.memory,bwOverride:v.bw,peakOverride:v.peak,batch:v.batch,bits:v.bits,
       promptTokens:r.fresh,context:r.start+r.fresh,bwEff:100,computeEff:100,routing:['same','independent','disjoint'][v.sharing]};
     url.search=new URLSearchParams({...data,fromLab:encoded(v)});
     return url.href;

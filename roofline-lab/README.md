@@ -6,8 +6,16 @@ Self-contained HTML teaching simulator. Open [`index.html`](index.html) in a bro
 
 - **Memory / transfer:** UFS 5.0, PCIe 5.0/6.0 x16, LPDDR5X 4/6×16-bit, LPDDR6 4/6×24-bit, HBM3E H200/B200, HBF Grade 1/3.
 - **Compute:** Qualcomm Hexagon (Snapdragon X Elite / X2 Elite), MediaTek Genio 700/1200, NVIDIA H200/B200, Google TPU v6e/TPU7x, OpenAI/Broadcom Jalapeño (manual peak only), custom.
-- **Models:** DeepSeek V4.1 Flash (552B backbone + 196B Engram, 16B decode active), Qwen3.8 Flash Next (125B backbone + 51B n-gram, 6B active), GLM-5.3 Flash (320B/18B).
+- **Models:** Qwen4-35B-A3B (default, 35B backbone + 20.5B PLE, 3.8B active), DeepSeek V4.1 Flash (552B backbone + 196B Engram, 16B decode active), Qwen3.8 Flash Next (125B backbone + 51B n-gram, 6B active).
 - **Outputs:** Prefill input tokens/s and Decode output TPS shown separately for each model, approximate Prefill duration and Decode TPOT, two independent Roofline plots with non-overlapping external model legends and proximity-spread markers, selectable phase Batch sweep, footprint-versus-capacity, model bottleneck, SVG export (Decode) and shareable URL query settings.
+
+## Qwen4 main model
+
+The Qwen4 card uses the [Inference Lab architecture assumptions](../docs/unification/review.md). The 35B backbone is split into a shared trunk and an expert pool, with 8 of 256 experts active per token. Every token reads one 4,096-byte PLE row. Weight storage uses the selected nominal bit width, so sizing differs from the specific quantized files in the main dashboard.
+
+The FP16 estimate includes 20,480 KV bytes per token and one 2,560-byte index entry per four tokens per sequence. Decode reads up to 2,048 KV rows plus the index. Capacity also reserves one FP32 recurrent state per sequence. The model omits recurrent state traffic.
+
+New links explicitly include `selected=qwen4` for Qwen4. Existing `selected=qwen` links still select Qwen3.8. The hidden GLM-5.3 Flash preset stays in the catalog. Older links targeting it retain their hardware and workload and open Qwen4 with a notice.
 
 ## Important modeling assumptions
 
@@ -36,7 +44,7 @@ These results are **not real measured inference benchmarks**, and must not be qu
 
 - https://deepseek.com/en/news/deepseek-v4-1-flash/
 - https://github.com/QwenLM/Qwen3.8-Flash-Next
-- https://huggingface.co/docs/transformers/main/en/model_doc/glm5_next
+- https://huggingface.co/Qwen/Qwen4-35B-A3B
 
 ## Hardware source material
 

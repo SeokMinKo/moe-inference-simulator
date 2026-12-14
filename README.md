@@ -23,7 +23,7 @@ python3 -m http.server 8000 --bind 127.0.0.1
 |Calibration|고정된 엔진 보간 실험의 예측 오차를 표시합니다. 새 E2E 실험 계획을 별도의 CSV로 받을 수 있습니다.|
 |[batch.html](batch.html) · [사용법](docs/BATCH.md)|기존 동기 배치, IFP 재선택, 자동 sweep. 기존 단일 HTML은 이 화면 전용입니다.|
 |[serving/](serving/README.md)|Colibri, AFM 3, BigMoEEdge의 이벤트 재생과 캐시 정책. Worker는 HTTP에서 실행하세요.|
-|[roofline-lab/](roofline-lab/README.md)|기존 하드웨어 부품 비교, 단계별 sweep, SVG 내보내기.|
+|[roofline-lab/](roofline-lab/README.md)|기본 모델 Qwen4-35B-A3B, DeepSeek V4.1 Flash, Qwen3.8 Flash Next의 하드웨어 비교, 단계별 sweep, SVG 내보내기.|
 
 ### 실험 저장과 결과 해석
 
