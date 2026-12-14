@@ -167,26 +167,18 @@ function runSimulationConfig(config, servingOptions = {}, requestSpecs = undefin
   }
   const engine = config.mode === 'afm3' ? simulateAFM : simulateColibri;
   const placedConfig = config.mode === 'colibri' ? applyColibriPlacement(config) : config;
-  const aggregateMemoryResult = engine(placedConfig);
-  if (aggregateMemoryResult.error) {
-    aggregateMemoryResult.runId = servingRunId(aggregateMemoryResult.c || placedConfig, requests);
-    return aggregateMemoryResult;
+  const requestError = validateServingRequests(placedConfig, requests, servingOptions);
+  if (requestError) return { error: requestError };
+  const uniform = uniformServingRequests(placedConfig, requests);
+  const result = uniform ? engine(placedConfig) : traceForRequest(placedConfig, requests[0], 0);
+  if (result.error || (uniform && result.oom)) {
+    result.runId = servingRunId(result.c || placedConfig, requests);
+    return result;
   }
-  if (aggregateMemoryResult.oom) {
-    aggregateMemoryResult.runId = servingRunId(aggregateMemoryResult.c || placedConfig, requests);
-    return aggregateMemoryResult;
-  }
-  const singleRequestConfig = {
-    ...placedConfig,
-    conc: 1,
-    ...(placedConfig.mode === 'colibri' && placedConfig.placement === 'auto' ? { placement: 'manual' } : {})
-  };
-  const result = engine(singleRequestConfig);
-  if (result.error) return result;
-  const serving = simulateServing(placedConfig, requests, servingOptions, aggregateMemoryResult);
+  const serving = simulateServing(placedConfig, requests, servingOptions, uniform ? result : null);
   if (serving.error) {
     return {
-      ...result,
+      c: placedConfig, mode: placedConfig.mode,
       error: serving.error,
       oom: Boolean(serving.oom),
       completedTokens: serving.completedTokens,
@@ -195,8 +187,19 @@ function runSimulationConfig(config, servingOptions = {}, requestSpecs = undefin
   }
   result.serving = serving;
   result.agg = serving.throughputTPS;
-  result.state = aggregateMemoryResult.state;
-  result.oom = aggregateMemoryResult.oom;
+  if (serving.memoryTrace) {
+    Object.assign(result, serving.memoryTrace);
+    delete serving.memoryTrace;
+    result.ttft = serving.p50TtftMs;
+    const intervals = result.tokens.filter(t => t.phase === 'decode').map(t => t.tpot);
+    result.avg = intervals.length ? intervals.reduce((a, b) => a + b, 0) / intervals.length : null;
+    result.p95 = serving.p95TokenMs;
+    result.tps = result.avg > 0 ? 1000 / result.avg : null;
+    result.decodeStorageGB = (serving.resources.ssd.phases['first-token']?.workGB || 0) +
+      (serving.resources.ssd.phases.decode?.workGB || 0);
+    result.startupStorageGB = serving.resources.ssd.phases.prefill?.workGB || 0;
+    result.ssdPt = result.decodeStorageGB / serving.completedTokens;
+  }
   result.c = placedConfig;
   result.runId = serving.runId;
   return result;
@@ -221,11 +224,11 @@ function traceForRequest(config, request, index, cacheState = null) {
 
 function mergeColibriCacheState(current, incoming, config) {
   if (!incoming) return current;
-  const unitGB = config.esize * 1.03 / 1000;
+  const c = { ...config, esize: colibriEffectiveExpertMB(config) };
   const capacities = {
-    v: Math.floor(config.vcache / unitGB),
-    d: Math.floor(config.dcache / unitGB),
-    p: config.odirect ? 0 : Math.floor(config.page / unitGB)
+    v: c.arch === 'discrete' ? cpl(c.vcache, c) : 0,
+    d: cpl(c.dcache, c),
+    p: c.odirect ? 0 : cpl(c.page, c)
   };
   return Object.fromEntries(['v', 'd', 'p'].map(tier => {
     const layers = Array.from({ length: config.layers }, (_, layer) => {
@@ -243,6 +246,7 @@ function tokenWork(token) {
   const prefetchGB = Math.max(0, token.prefetchGB || 0);
   const demandGB = Math.max(0, token.demandGB ?? token.ssdGB ?? 0);
   const memoryCpuMs = Math.max(0, token.memoryCpuMs || 0);
+  const computeMs = Math.max(0, token.computeOnlyMs ?? ((token.computeMs ?? token.tpot ?? 0) - memoryCpuMs));
   return {
     demandGB,
     prefetchGB,
@@ -254,8 +258,8 @@ function tokenWork(token) {
     pcieGB: Math.max(0, token.pcieGB || 0),
     criticalDramGB: Math.max(0, (token.memory?.dramTrafficGB || 0) - prefetchGB - swapOutGB),
     memoryCpuMs,
-    computeMs: Math.max(0, (token.computeOnlyMs ?? token.computeMs ?? token.tpot ?? 0) - memoryCpuMs),
-    computeOnlyMs: Math.max(0, (token.computeOnlyMs ?? token.computeMs ?? token.tpot ?? 0) - memoryCpuMs),
+    computeMs,
+    computeOnlyMs: computeMs,
     patchMs: Math.max(0, token.patchMs || 0)
   };
 }
@@ -293,12 +297,136 @@ function validateServingRequests(config, requestSpecs, options) {
   return null;
 }
 
+function uniformServingRequests(config, requests) {
+  return requests.every(r => (r.arrivalMs ?? 0) === (requests[0].arrivalMs ?? 0) &&
+    (r.output ?? config.output) === config.output);
+}
+
+// Unequal requests own their KV until completion. Model the host pool as
+// uniformly compressed/paged, with each request touching its logical share.
+// Expert caches and the device KV budget are shared, never multiplied by N.
+function liveServingMemory(c) {
+  const afm = c.mode === 'afm3' ? afmDerived(c) : null;
+  const gpuKV = !afm && c.arch === 'discrete' && colibriProfileForRun(c).attentionDevice === 'gpu';
+  const deviceCap = gpuKV ? Math.max(0, c.vram - c.vcache - 0.8) : 0;
+  const state = createMemoryState(c, c.mode, 0, deviceCap);
+  const perToken = c.kvKB / 1e6;
+  const tokens = [], prefillStorageEvents = [];
+  const nonSwap = events => events.filter(e => e.kind !== 'swap-in-read' && e.kind !== 'swap-out-write');
+  let expertGB = 0, pageGB = 0, deviceCacheGB = 0;
+  let initialSwapServiceMs = 0, initialCompressionCpuMs = 0;
+  const hostKV = () => state.kvUncompressedGB + state.kvCompressedOriginalGB +
+    state.kvSwapRawOriginalGB + state.kvSwapCompressedOriginalGB;
+  function dynamic() {
+    if (afm) return afmDynamic(c, afm, state);
+    const fixedGB = c.resident + c.pinned + c.mem.osReservedGB + c.mem.backgroundGB + 3 + (c.arch === 'unified' ? 0.8 : 0);
+    const kvGB = kvPhysicalGB(state, c);
+    return { fixedGB, expertGB, pageGB, kvGB, deviceGB: deviceCacheGB + state.deviceKVGB,
+      physicalGB: fixedGB + expertGB + pageGB + kvGB + state.pendingSwapOutGB };
+  }
+  function release(request) {
+    const remain = hostKV() > EPS ? Math.max(0, 1 - request.hostGB / hostKV()) : 0;
+    for (const key of ['kvUncompressedGB','kvCompressedOriginalGB','kvSwapRawOriginalGB','kvSwapCompressedOriginalGB']) state[key] *= remain;
+    state.swapStoredGB = swapResidentGB(state, c);
+    state.deviceKVGB = Math.max(0, state.deviceKVGB - request.deviceGB);
+  }
+  function admit(request, token, now, resources, phase) {
+    completePendingSwapOuts(state, now);
+    const start = now;
+    const swaps = [];
+    const io = { reserveGB(gb, time, kind, count, ratio) {
+      const source = kind === 'swap-out-write' ? resources.dram.reserveGB(gb, time, 1, phase).end : time;
+      const job = resources.ssd.reserveGB(gb, source, count, phase, ratio);
+      swaps.push({ ...job, kind });
+      return job;
+    }};
+    const share = token && hostKV() > EPS ? Math.min(1, request.hostGB / hostKV()) : 0;
+    const touch = touchMemoryAtTokenStart({ ...c, mem: { ...c.mem, kvTouchFraction: c.mem.kvTouchFraction * share } }, state, io, now);
+    now = touch.readyAt;
+    completePendingSwapOuts(state, now);
+    const growth = perToken * (token ? 1 : c.context + c.prompt);
+    const beforeDevice = state.deviceKVGB;
+    growKV(c, state, growth);
+    const deviceGrowth = state.deviceKVGB - beforeDevice;
+    request.deviceGB = (request.deviceGB || 0) + deviceGrowth;
+    request.hostGB = (request.hostGB || 0) + growth - deviceGrowth;
+    if (!afm) {
+      const m = token?.memory || request.trace.initialMemory;
+      expertGB = Math.max(expertGB, m.expertCacheGB);
+      pageGB = Math.max(pageGB, m.pageCacheGB);
+      deviceCacheGB = Math.max(deviceCacheGB, m.deviceUsedGB - m.deviceKVGB);
+    }
+    const demand = dynamic().physicalGB;
+    state.peakAllocationDemandGB = Math.max(state.peakAllocationDemandGB, demand);
+    if (!afm && c.mem.policy !== 'strict') {
+      let need = Math.max(0, demand - state.pendingSwapOutGB - thresholdGB(c, c.mem.soft));
+      const page = Math.min(need, pageGB);
+      pageGB -= page;
+      state.totalPageReclaimedGB += page;
+      need -= page;
+      if (c.expertBacking === 'file') {
+        const removed = Math.min(need, Math.max(0, expertGB - c.minDCache));
+        expertGB -= removed;
+        state.totalExpertReclaimedGB += removed;
+      }
+    }
+    const pressure = applyKVPressure(c, state, tokens.length + (token ? 1 : 0), dynamic);
+    const swap = scheduleSwapOut(c, state, pressure, io, now, dynamic);
+    if (pressure.oom) return { error: 'Concurrent memory OOM at ' + phase + ' for ' + request.id, oom: true };
+    const memoryCpuMs = touch.compressionCpuMs + pressure.compressionCpuMs;
+    const swapServiceMs = touch.storageServiceMs + (swap.job?.service || 0);
+    const memory = memorySnapshot(c, state, pressure.dyn, pressure, tokens.length + (token ? 1 : 0), {
+      swapInGB: touch.swapInGB, compressionTrafficGB: touch.compressionTrafficGB
+    });
+    if (token) {
+      const dramTrafficGB = token.memory.dramTrafficGB - token.memory.swapInGB - token.memory.swapOutGB -
+        token.memory.compressionTrafficGB + memory.swapInGB + memory.swapOutGB + memory.compressionTrafficGB;
+      state.totalDramTrafficGB += dramTrafficGB;
+      const storageEvents = [...nonSwap(token.storageEvents), ...summarizeStorageEvents(swaps)];
+      const storageServiceMs = storageEvents.reduce((sum, e) => sum + e.service, 0);
+      const storageQueueMs = storageEvents.reduce((sum, e) => sum + e.wait, 0);
+      const swapQueueMs = swaps.reduce((sum, e) => sum + e.wait, 0);
+      // Replace private pressure with shared work. Swap blocking is scheduled
+      // separately by admission and CPU service by the batch dispatcher.
+      const baseMs = afm ? token.computeOnlyMs + token.exposed :
+        Math.max(token.computeOnlyMs, token.tpot - token.memoryCpuMs - token.swapServiceMs - token.swapQueueMs - token.memory.dramStallMs);
+      const dramStallMs = Math.max(0, dramTrafficGB / c.dramBW * 1000 - baseMs - memoryCpuMs);
+      state.totalDramStallMs += dramStallMs;
+      Object.assign(token, { phase, requestId: request.id, memory: { ...token.memory, ...memory, dramTrafficGB, dramStallMs },
+        computeMs: token.computeOnlyMs + (token.patchMs || 0) + memoryCpuMs,
+        tpot: baseMs + dramStallMs, memoryCpuMs, storageEvents, storageServiceMs, storageQueueMs,
+        swapQueueMs, swapServiceMs, swapInGB: memory.swapInGB, swapOutGB: memory.swapOutGB });
+      tokens.push(token);
+    } else {
+      prefillStorageEvents.push(...nonSwap(request.trace.prefillStorageEvents), ...swaps);
+      initialCompressionCpuMs += memoryCpuMs;
+      initialSwapServiceMs += swapServiceMs;
+    }
+    return { delay: swap.blockedUntil - start, memoryCpuMs };
+  }
+  function summary() {
+    const storageByKind = {};
+    for (const e of [...prefillStorageEvents, ...tokens.flatMap(t => t.storageEvents)]) {
+      storageByKind[e.kind] = (storageByKind[e.kind] || 0) + e.gb;
+    }
+    for (const token of tokens) {
+      const m = token.memory;
+      const gbps = m.dramTrafficGB / Math.max(EPS, token.tpot / 1000);
+      m.dramGBs = gbps;
+      m.dramUtilization = gbps / c.dramBW;
+      state.peakDramGBs = Math.max(state.peakDramGBs, gbps);
+    }
+    return { state, tokens, storageByKind, prefillStorageEvents: summarizeStorageEvents(prefillStorageEvents),
+      initialSwapServiceMs, initialCompressionCpuMs };
+  }
+  return { admit, release, summary };
+}
+
 // The aggregate trace assumes simultaneous, equal-length sequences. Distribute
 // its pressure work over those requests, retaining any larger local demand.
-// Other arrival patterns keep their individual traces and cache handoff.
 function servingPressure(config, requests, aggregate) {
-  if (requests.length < 2 || !requests.every(r =>
-    r.arrivalMs === requests[0].arrivalMs && r.output === config.output)) return null;
+  if (requests.length < 2) return null;
+  if (!uniformServingRequests(config, requests)) return { live: liveServingMemory(config) };
   const trace = aggregate || (config.mode === 'afm3' ? simulateAFM(config) : simulateColibri(config));
   if (trace.error || trace.oom) return {error:trace.error || 'Concurrent memory OOM.', oom:!!trace.oom};
   const n = requests.length;
@@ -318,7 +446,7 @@ function addPressureWork(pressure, index, token, work, config) {
   work.criticalDramGB += read + compression;
   work.memoryCpuMs += cpu;
   // The isolated trace already includes its own service. Add only new work.
-  return cpu + Math.max((read+compression)/config.dramBW*1000,
+  return Math.max((read+compression)/config.dramBW*1000,
     read/config.ssdBW*1000 + (firstRead ? config.lat/1000 : 0));
 }
 
@@ -347,6 +475,7 @@ function simulateServing(config, requestSpecs, options = {}, aggregate = null) {
   const isSingleRequest = requests.length === 1;
   const pressure = servingPressure(config, requests, aggregate);
   if (pressure?.error) return pressure;
+  const live = pressure?.live;
 
   const resources = {
     ssd: new SharedServingResource('ssd', config.ssdBW, config.lat / 1000, config.qd || 1),
@@ -367,7 +496,7 @@ function simulateServing(config, requestSpecs, options = {}, aggregate = null) {
     const request = event.request;
     if (event.type === 'arrival') {
       request.trace = traceForRequest(config, request, request.traceIndex, sharedColibriCacheState);
-      if (request.trace.error) return { error: `Request ${request.id}: ${request.trace.error}` };
+      if (request.trace.error) return { error: `Request ${request.id}: ${request.trace.error}`, oom: Boolean(request.trace.oom) };
       if (request.trace.oom || request.trace.tokens.length !== request.output) {
         return {
           error: `Request ${request.id}: OOM before completing ${request.output} output tokens.`,
@@ -375,6 +504,9 @@ function simulateServing(config, requestSpecs, options = {}, aggregate = null) {
           completedTokens: request.trace.tokens.length
         };
       }
+      const admission = live?.admit(request, null, event.time, resources, 'prefill');
+      if (admission?.error) return admission;
+      const initialCpu = admission?.memoryCpuMs ?? Math.max(request.trace.initialCompressionCpuMs || 0, pressure?.initialCpu || 0);
       let readyAt;
       if (config.mode === 'afm3') {
         const selector = resources.compute.reserveMs(config.initSel, event.time, 'prefill');
@@ -384,7 +516,7 @@ function simulateServing(config, requestSpecs, options = {}, aggregate = null) {
           : 0;
         const patch = resources.patch.reserveMs(initialPatchMs, storage.end, 'prefill');
         const prefill = resources.compute.reserveMs(config.prompt / config.prefillTPS * 1000, patch.end, 'prefill');
-        const compression = resources.compute.reserveMs(Math.max(request.trace.initialCompressionCpuMs || 0, pressure?.initialCpu || 0), prefill.end, 'prefill');
+        const compression = resources.compute.reserveMs(initialCpu, prefill.end, 'prefill');
         const analyticReadyAt = event.time + Math.max(0, request.trace.ttft - (request.trace.tokens[0]?.tpot || 0));
         readyAt = Math.max(compression.end, analyticReadyAt);
       } else {
@@ -394,20 +526,25 @@ function simulateServing(config, requestSpecs, options = {}, aggregate = null) {
         const pcie = resources.pcie.reserveGB(breakdown.transferGB || 0, event.time, 1, 'prefill');
         const compute = resources.compute.reserveMs(breakdown.computeMs || 0, event.time, 'prefill');
         const prefillReady = Math.max(storage.end, dram.end, pcie.end, compute.end);
-        const compression = resources.compute.reserveMs(Math.max(request.trace.initialCompressionCpuMs || 0, pressure?.initialCpu || 0), prefillReady, 'prefill');
+        const compression = resources.compute.reserveMs(initialCpu, prefillReady, 'prefill');
         const prefillMs = Math.max(0, request.trace.ttft - (request.trace.tokens[0]?.tpot || 0));
         const contentionWait = isSingleRequest ? 0 : Math.max(storage.wait, dram.wait, pcie.wait, compute.wait);
         readyAt = Math.max(event.time + prefillMs + contentionWait, compression.end);
       }
-      resources.ssd.reserveGB(Math.max(initialSwapOutGB(request.trace), pressure?.initialSwap || 0), readyAt, 1, 'prefill', config.mem.swapWriteRatio);
-      queue.push({ time: readyAt, type: 'token-ready', request });
+      if (!live) resources.ssd.reserveGB(Math.max(initialSwapOutGB(request.trace), pressure?.initialSwap || 0), readyAt, 1, 'prefill', config.mem.swapWriteRatio);
+      request.decodeReadyAt = Math.max(readyAt, event.time + (admission?.delay || 0));
+      queue.push({ time: request.decodeReadyAt, type: 'token-ready', request });
     } else if (event.type === 'token-ready') {
       const token = request.trace.tokens[request.nextToken];
       if (!token) continue;
       const phase = request.nextToken === 0 ? 'first-token' : 'decode';
+      const admission = live?.admit(request, token, event.time, resources, phase);
+      if (admission?.error) return admission;
       const work = tokenWork(token);
-      const pressureMs = addPressureWork(pressure, request.nextToken, token, work, config);
-      const swapIn = resources.ssd.reserveGB(work.swapInGB, event.time, work.swapInGB > EPS ? 1 : 0, phase);
+      const pressureMs = admission?.delay ?? addPressureWork(pressure, request.nextToken, token, work, config);
+      // Live admission has reserved the swap traffic on the shared resources.
+      if (live) work.swapInGB = work.swapOutGB = 0;
+      const swapIn = resources.ssd.reserveGB(work.swapInGB, event.time + (admission?.delay || 0), work.swapInGB > EPS ? 1 : 0, phase);
       const storage = resources.ssd.reserveGB(work.demandGB, swapIn.end, Math.max(1, work.demandRequests), phase);
       const dram = resources.dram.reserveGB(work.criticalDramGB, event.time, 1, phase);
       const pcie = resources.pcie.reserveGB(work.pcieGB, event.time, 1, phase);
@@ -453,7 +590,9 @@ function simulateServing(config, requestSpecs, options = {}, aggregate = null) {
       const computeService = maxCompute * batchFactor;
       const batchService = patchService + computeService;
       const patch = resources.patch.reserveMs(patchService, memoryCpuReady, computePhase);
-      const compute = resources.compute.reserveMs(computeService, patch.end, computePhase);
+      const pipeline = config.mode === 'afm3' && config.chunkMode === 'pipelined' && config.doubleBuffer && config.chunks > 1;
+      // The analytic interval already includes exposed chunks and selection.
+      const compute = resources.compute.reserveMs(computeService, pipeline ? memoryCpuReady : patch.end, computePhase);
       const batchOverhead = Math.max(0, batchService - maxCompute - maxPatch);
       for (const item of batch) {
         const admissionDelay = batchReady - item.time;
@@ -464,7 +603,9 @@ function simulateServing(config, requestSpecs, options = {}, aggregate = null) {
       }
     } else if (event.type === 'complete') {
       request.completed.push({ token: request.nextToken + 1, completedAt: event.time, tpotMs: event.time - (request.completionMs ?? request.arrivalMs), batchSize: event.batchSize });
+      if (live) event.token.tpot = event.time - (request.completionMs ?? request.decodeReadyAt);
       request.nextToken++;
+      if (request.nextToken === request.output) live?.release(request);
       if (request.firstTokenAt === null) request.firstTokenAt = event.time;
       request.completionMs = event.time;
       if (request.nextToken < request.trace.tokens.length) queue.push({ time: event.time, type: 'token-ready', request });
@@ -490,6 +631,7 @@ function simulateServing(config, requestSpecs, options = {}, aggregate = null) {
   const ttftLatencies = requestResults.map(request => request.ttftMs).filter(Number.isFinite);
   const normalizedSpecs = requests.map(request => ({ id: request.id, arrivalMs: request.arrivalMs, output: request.output }));
   return {
+    ...(live ? { memoryTrace: live.summary() } : {}),
     modelStatus: 'Estimated · event-driven shared-resource model',
     schedulerSchema: 'serving/v1',
     schedulerOptions: { batchWindowMs },

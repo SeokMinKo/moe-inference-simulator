@@ -11,7 +11,6 @@ function simulateAFM(c = readAFM()) {
   const initialKvGB = (c.context + c.prompt) * kvPerTokenGB;
   const state = createMemoryState(c, 'afm3', initialKvGB, 0);
   const steadyBase = c.attn + c.ffn + c.runtime;
-  const chunkCompute = c.ffn / c.chunks;
   const initialReadGB = d.routedGB;
   const initialReadJob = storage.reserveGB(initialReadGB, c.initSel, 'afm-window-read', c.chunks, 1);
   const initialPatch = initialReadGB > EPS ? c.patchBase + initialReadGB / c.patchBW * 1000 : 0;
@@ -73,12 +72,13 @@ function simulateAFM(c = readAFM()) {
       patchMs = changed ? c.patchBase + readGB / c.patchBW * 1000 : 0;
       const loadPath = readMs + patchMs;
       const canPipeline = c.chunkMode === 'pipelined' && c.doubleBuffer;
-      exposed = canPipeline ? Math.max(0, loadPath - chunkCompute) : loadPath;
+      // First load has no preceding FFN. Only K-1 chunk pairs overlap.
+      exposed = canPipeline ? loadPath - (1 - 1 / c.chunks) * Math.min(loadPath, c.ffn) : loadPath;
       now += exposed;
       periodicGB += readGB;
       boundaryTotal += selectMs + exposed;
       changedTotal += changed;
-      switches.push({ token: i + 1, window, changed, retained: c.routed - changed, readGB, selectMs, readMs, patchMs, exposed: selectMs + exposed });
+      switches.push({ token: i + 1, window, changed, retained: c.routed - changed, readGB, selectMs, readMs, patchMs, exposed });
     }
 
     now += steadyBase;
@@ -141,7 +141,7 @@ function simulateAFM(c = readAFM()) {
       ssdGB: readGB,
       pcieGB: 0,
       computeMs: steadyBase + selectMs + patchMs + touch.compressionCpuMs + pressure.compressionCpuMs,
-      computeOnlyMs: steadyBase + selectMs + touch.compressionCpuMs + pressure.compressionCpuMs,
+      computeOnlyMs: steadyBase + selectMs,
       memoryCpuMs: touch.compressionCpuMs + pressure.compressionCpuMs,
       storageServiceMs,
       storageQueueMs,
@@ -160,7 +160,7 @@ function simulateAFM(c = readAFM()) {
       selectMs,
       readMs,
       patchMs,
-      exposed: selectMs + exposed,
+      exposed,
       memory: snap
     });
     storage.events.length = storageEventStart;

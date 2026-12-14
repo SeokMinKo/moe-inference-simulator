@@ -139,6 +139,7 @@ function simulateDeviceServing(config, requestSpecs, options = {}, aggregate = n
   const isSingleRequest = requests.length === 1;
   const pressure = servingPressure(config, requests, aggregate);
   if (pressure?.error) return pressure;
+  const live = pressure?.live;
   const resources = {
     ssd: new SharedServingResource('ssd', config.ssdBW, config.lat / 1000, config.qd || 1),
     pcie: new SharedServingResource('pcie', Math.min(config.pcieBW || Infinity, config.dramBW), 0, 1),
@@ -159,7 +160,7 @@ function simulateDeviceServing(config, requestSpecs, options = {}, aggregate = n
     const request = event.request;
     if (event.type === 'arrival') {
       request.trace = traceForRequest(config, request, request.traceIndex, sharedColibriCacheState);
-      if (request.trace.error) return { error: `Request ${request.id}: ${request.trace.error}` };
+      if (request.trace.error) return { error: `Request ${request.id}: ${request.trace.error}`, oom: Boolean(request.trace.oom) };
       if (request.trace.oom || request.trace.tokens.length !== request.output) {
         return {
           error: `Request ${request.id}: OOM before completing ${request.output} output tokens.`,
@@ -167,6 +168,8 @@ function simulateDeviceServing(config, requestSpecs, options = {}, aggregate = n
           completedTokens: request.trace.tokens.length
         };
       }
+      const admission = live?.admit(request, null, event.time, resources, 'prefill');
+      if (admission?.error) return admission;
       const breakdown = request.trace.prefillBreakdown || {};
       const storage = resources.ssd.reserveGB(breakdown.storageGB || 0, event.time, breakdown.storageRequests || 1, 'prefill');
       const dram = resources.dram.reserveGB(breakdown.dramTrafficGB || 0, event.time, 1, 'prefill');
@@ -174,19 +177,24 @@ function simulateDeviceServing(config, requestSpecs, options = {}, aggregate = n
       const prefillWork = deviceServingPrefillWork(request.trace, config, profile);
       const compute = deviceServingReserveCompute(resources, prefillWork, event.time, 'prefill', profile);
       const prefillResourceReady = Math.max(storage.end, dram.end, pcie.end, compute.end);
-      const compression = resources.cpuCompute.reserveMs(Math.max(request.trace.initialCompressionCpuMs || 0, pressure?.initialCpu || 0), prefillResourceReady, 'prefill');
+      const compression = resources.cpuCompute.reserveMs(admission?.memoryCpuMs ?? Math.max(request.trace.initialCompressionCpuMs || 0, pressure?.initialCpu || 0), prefillResourceReady, 'prefill');
       const analyticPrefillMs = Math.max(0, request.trace.ttft - (request.trace.tokens[0]?.tpot || 0));
       const contentionWait = isSingleRequest ? 0 : Math.max(storage.wait, dram.wait, pcie.wait, compute.wait);
       const readyAt = Math.max(event.time + analyticPrefillMs + contentionWait, compression.end);
-      resources.ssd.reserveGB(Math.max(initialSwapOutGB(request.trace), pressure?.initialSwap || 0), readyAt, 1, 'prefill', config.mem.swapWriteRatio);
-      queue.push({ time: readyAt, type: 'token-ready', request });
+      if (!live) resources.ssd.reserveGB(Math.max(initialSwapOutGB(request.trace), pressure?.initialSwap || 0), readyAt, 1, 'prefill', config.mem.swapWriteRatio);
+      request.decodeReadyAt = Math.max(readyAt, event.time + (admission?.delay || 0));
+      queue.push({ time: request.decodeReadyAt, type: 'token-ready', request });
     } else if (event.type === 'token-ready') {
       const token = request.trace.tokens[request.nextToken];
       if (!token) continue;
       const phase = request.nextToken === 0 ? 'first-token' : 'decode';
+      const admission = live?.admit(request, token, event.time, resources, phase);
+      if (admission?.error) return admission;
       const work = deviceServingTokenWork(token, profile);
-      const pressureMs = addPressureWork(pressure, request.nextToken, token, work, config);
-      const swapIn = resources.ssd.reserveGB(work.swapInGB, event.time, work.swapInGB > EPS ? 1 : 0, phase);
+      const pressureMs = admission?.delay ?? addPressureWork(pressure, request.nextToken, token, work, config);
+      // Live admission has reserved the swap traffic on the shared resources.
+      if (live) work.swapInGB = work.swapOutGB = 0;
+      const swapIn = resources.ssd.reserveGB(work.swapInGB, event.time + (admission?.delay || 0), work.swapInGB > EPS ? 1 : 0, phase);
       const storage = resources.ssd.reserveGB(work.demandGB, swapIn.end, Math.max(1, work.demandRequests), phase);
       const dram = resources.dram.reserveGB(work.criticalDramGB, event.time, 1, phase);
       const pcie = resources.pcie.reserveGB(work.pcieGB, event.time, 1, phase);
@@ -254,7 +262,9 @@ function simulateDeviceServing(config, requestSpecs, options = {}, aggregate = n
         tpotMs: event.time - (request.completionMs ?? request.arrivalMs),
         batchSize: event.batchSize
       });
+      if (live) event.token.tpot = event.time - (request.completionMs ?? request.decodeReadyAt);
       request.nextToken++;
+      if (request.nextToken === request.output) live?.release(request);
       if (request.firstTokenAt === null) request.firstTokenAt = event.time;
       request.completionMs = event.time;
       if (request.nextToken < request.trace.tokens.length) queue.push({ time: event.time, type: 'token-ready', request });
@@ -282,6 +292,7 @@ function simulateDeviceServing(config, requestSpecs, options = {}, aggregate = n
     return [name, { ...snapshot, utilization: makespanMs > EPS ? Math.min(1, snapshot.busyMs / makespanMs) : 0 }];
   }));
   return {
+    ...(live ? { memoryTrace: live.summary() } : {}),
     modelStatus: 'Estimated · event-driven CPU/GPU shared-resource model',
     schedulerSchema: DEVICE_SERVING_SCHEMA,
     schedulerOptions: { batchWindowMs },

@@ -378,6 +378,36 @@ function calculateKV(v){
  return {mode,format,bits,referenceKB,payloadKB,metadataKB,effectiveKB:payloadKB+metadataKB,extraSecondsPerToken:quantized?extraUs/1e6:0};
 }
 
+// Compile allocation, sparse reads and writes separately. Window eviction
+// caps storage but does not eliminate writes for later tokens.
+function labKVGeometry(v) {
+  const unit = (layers, heads, dim) =>
+    calculateKV({
+      kvMode: 'geometry',
+      kvLayers: layers,
+      kvHeads: heads,
+      kvDim: dim,
+      kvFormat: v.kvFormat,
+    }).effectiveKB / 1e6;
+  if (v.model === 'custom') {
+    const perToken = v.kvKB * ({fp16:1,int8:0.5,int4:0.25})[v.kvFormat] / 1e6;
+    return {size:n=>n*perToken,read:n=>n*perToken,write:(_,n)=>n*perToken};
+  }
+  const [global, local, index, cap] = {
+    qwen: [unit(10, 2, 256), 0, unit(10, 1, 64), 2048],
+    ink: [unit(11, 8, 128), unit(55, 16, 128), 0, Infinity],
+    glm: [unit(78, 1, 288), unit(28, 1, 288), 0, 2048],
+    // One MSA2 vector holds both K and V.
+    m4: [unit(68, 1, 128), 0, unit(68, 1, 64), 2048],
+    mini: [unit(60, 4, 128), 0, 0, Infinity],
+  }[v.model];
+  const size = (n) => global * n + local * Math.min(512, n) + index * Math.ceil(n / 4);
+  const read = (n) => global * Math.min(cap, n) + local * Math.min(512, n) + index * Math.ceil(n / 4);
+  const write = (n, count) =>
+    (global + local) * count + index * (Math.ceil((n + count) / 4) - Math.ceil(n / 4));
+  return { size, read, write };
+}
+
 function expertUnion(v,batch){
  const max=Math.min(v.experts,batch*v.active);
  if(v.sharing===0||batch===1)return v.active;
@@ -396,6 +426,9 @@ function simulateMoE(v){
  if(v.active>v.experts)throw new Error('Active experts cannot exceed experts per layer.');
  if(v.hit<0||v.hit>100||v.initialHit<0||v.initialHit>100||v.dramUse>100||v.bits<1||v.bits>64)throw new Error('Hits must be 0–100%, utilization >0–100%, and weight bits 1–64.');
  if(![0,1,2].includes(v.sharing))throw new Error('Choose an expert-sharing scenario.');
+ const prior=v.priorContext??0,expertPacking=v.expertPacking??1,sharedPacking=v.sharedPacking??1;
+ if(!Number.isSafeInteger(prior)||prior<0)throw new Error('Prior context must be a nonnegative whole number.');
+ if(![expertPacking,sharedPacking].every(n=>Number.isFinite(n)&&n>0))throw new Error('Invalid weight packing.');
  const output=v.output??1000;
  if(!Number.isSafeInteger(output)||output<2||output>65536)throw new Error('Output must be 2–65,536 tokens.');
  const repicks=Math.floor((output-1)/v.window),windows=repicks+1;
@@ -404,11 +437,20 @@ function simulateMoE(v){
  const batch=v.batch,totalOutput=batch*output;
  // Rounded expected union is an explicit scenario, not a measured routing trace.
  const unionExperts=expertUnion(v,batch);
- const expertGB=v.expertM*v.bits/8000,selectedGB=v.layers*unionExperts*expertGB;
- const sharedGB=v.sharedB*v.bits/8,weightGB=sharedGB+selectedGB;
+ const expertGB=v.expertM*v.bits*expertPacking/8000,selectedGB=v.layers*unionExperts*expertGB;
+ const sharedGB=v.sharedB*v.bits*sharedPacking/8;
+ const lookupGB=v.labModel==='qwen'?batch*4096/1e9:0;
+ const weightGB=sharedGB+selectedGB+lookupGB;
  const kv=calculateKV(v);
  const bankGB=v.layers*v.experts*expertGB,kvGB=batch*kv.effectiveKB/1e6;
- const finalKV=(v.prompt+output-1)*kvGB;
+ const finalKV=(prior+v.prompt+output-1)*kvGB;
+ const specific=v.labModel && v.labModel!=='custom' && kv.mode==='reference';
+ if(specific && (!['qwen','ink','mini','m4','glm'].includes(v.labModel)||!Number.isFinite(v.labReferenceKB)||v.labReferenceKB<=0))throw new Error('Invalid Lab KV reference.');
+ const geo=specific?labKVGeometry({model:v.labModel,kvFormat:'fp16'}):null;
+ const scale=specific?batch*kv.effectiveKB/v.labReferenceKB:0;
+ const readKV=n=>geo?geo.read(n)*scale:n*kvGB;
+ const writeKV=(n,count)=>geo?geo.write(n,count)*scale:count*kvGB;
+ const prefillGB=sharedGB+selectedGB+lookupGB*v.prompt+readKV(prior)+writeKV(prior,v.prompt);
  const bw=v.dramBW*v.dramUse/100;
  const resident=sharedGB+v.cacheGB+finalKV+v.buffersGB;
  // Previous selected sets are retained until repick: sets of k from E overlap by at least 2k-E.
@@ -422,10 +464,16 @@ function simulateMoE(v){
  const refillRead=missGB/loadBW,refillWrite=0;
  const refill=refillRead+refillWrite+predictor;
  const kvPrefillSeconds=batch*v.prompt*kv.extraSecondsPerToken,kvDecodeSeconds=batch*(output-1)*kv.extraSecondsPerToken;
- const prefill=kvPrefillSeconds+Math.max(2*activeB*batch*v.prompt/(v.prefillTops*1000),(weightGB+v.prompt*kvGB)/bw);
+ const prefill=kvPrefillSeconds+Math.max(2*activeB*batch*v.prompt/(v.prefillTops*1000),prefillGB/bw);
  const ttft=v.startup+predictor+initialGB/loadBW+prefill;
- let decode=kvDecodeSeconds;
- for(let j=1;j<output;j++)decode+=Math.max(2*activeB*batch/(v.decodeTops*1000),weightGB/bw)+(v.prompt+j)*kvGB/bw;
+ let decode=kvDecodeSeconds,decodeKVReadGB=0,decodeKVGB=0;
+ for(let j=1;j<output;j++){
+  const at=prior+v.prompt+j-1,read=readKV(at),traffic=read+writeKV(at,1);
+  decodeKVReadGB+=read;
+  decodeKVGB+=traffic;
+  decode+=Math.max(2*activeB*batch/(v.decodeTops*1000),weightGB/bw)+traffic/bw;
+ }
+ decodeKVReadGB/=output-1;
  const refillTotal=repicks*refill,requestSeconds=ttft+decode+refillTotal;
  // An invented score, not accuracy. No fixed-set penalty when there is no excluded expert.
  const qualityPenalty=v.active===v.experts?0:3*Math.log2(Math.min(v.window,output));
@@ -435,18 +483,18 @@ function simulateMoE(v){
  if(selectedGB>v.cacheGB+1e-9)issues.push(`Selected experts need ${selectedGB.toFixed(3)} GB of cache; increase Expert Cache or reduce the selected set.`);
  if(resident>v.dramGB+1e-9)issues.push(`Resident allocation needs ${resident.toFixed(2)} GB; only ${v.dramGB.toFixed(2)} GB of DRAM is available.`);
  const feasible=issues.length===0;
- return {kv,kvPrefillSeconds,kvDecodeSeconds,batch,totalOutput,unionExperts,kvGB,perSequenceTPS:feasible?output/requestSeconds:null,tpot:feasible?(decode+refillTotal)/(output-1):null,output,repicks,windows,totalB,activeB,expertGB,selectedGB,sharedGB,weightGB,bankGB,finalKV,bw,loadBW,resident,minimumHit,effectiveHit,missGB,initialGB,prefill,ttft,decode,refill,refillRead,refillWrite,refillTotal,requestSeconds,quality,qualityPenalty,feasible,issues,tps:feasible?totalOutput/requestSeconds:null,decodeTPS:feasible?batch*(output-1)/(decode+refillTotal):null,ufsTotal:initialGB+repicks*missGB,ufsSeconds:repicks*refillRead,fillSeconds:repicks*refillWrite,predictorSeconds:repicks*predictor,avgStep:decode/(output-1)};
+ return {kv,decodeKVReadGB,decodeKVGB,prefillGB,kvPrefillSeconds,kvDecodeSeconds,batch,totalOutput,unionExperts,kvGB,perSequenceTPS:feasible?output/requestSeconds:null,tpot:feasible?(decode+refillTotal)/(output-1):null,output,repicks,windows,totalB,activeB,expertGB,selectedGB,sharedGB,weightGB,bankGB,finalKV,bw,loadBW,resident,minimumHit,effectiveHit,missGB,initialGB,prefill,ttft,decode,refill,refillRead,refillWrite,refillTotal,requestSeconds,quality,qualityPenalty,feasible,issues,tps:feasible?totalOutput/requestSeconds:null,decodeTPS:feasible?batch*(output-1)/(decode+refillTotal):null,ufsTotal:initialGB+repicks*missGB,ufsSeconds:repicks*refillRead,fillSeconds:repicks*refillWrite,predictorSeconds:repicks*predictor,avgStep:decode/(output-1)};
 }
 
 // TOPS roofs depend on compute and bandwidth; phase points depend on work, traffic and time.
 function labRoof(v,r,fixedDomain=null){
  const n=r.output-1,opsG=2*r.activeB*r.batch*n;
- const decodeBytesGB=n*r.weightGB+r.kvGB*(n*v.prompt+n*(n+1)/2)+r.repicks*r.missGB;
+ const decodeBytesGB=n*r.weightGB+r.decodeKVGB+r.repicks*r.missGB;
  const intensity=opsG/decodeBytesGB;
  const decodeSeconds=r.decode+r.refillTotal;
  const tops=opsG/(1000*decodeSeconds);
  const tpsScale=1000/(2*r.activeB),tps=r.batch*n/decodeSeconds;
- const prefillIntensity=2*r.activeB*r.batch*v.prompt/(r.weightGB+v.prompt*r.kvGB);
+ const prefillIntensity=2*r.activeB*r.batch*v.prompt/r.prefillGB;
  const prefillTPS=r.batch*v.prompt/r.prefill;
  const prefillTops=2*r.activeB*r.batch*v.prompt/(1000*r.prefill);
  const c=v.decodeTops,bw=r.bw,knee=c*1000/bw;
@@ -470,7 +518,7 @@ function labRoof(v,r,fixedDomain=null){
  return {intensity,tops,tps,tpsScale,ceilingTPS:Math.min(c,bw*intensity/1000)*tpsScale,knee,ceiling:Math.min(c,bw*intensity/1000),point:{x:x(intensity),y:y(tops)},current:curve(bw,c),reference:curve(44.8,8),prefillCurve:curve(bw,v.prefillTops),prefillIntensity,prefillTPS,prefillTops,prefillCeiling:Math.min(v.prefillTops,bw*prefillIntensity/1000),prefillCeilingTPS:Math.min(v.prefillTops,bw*prefillIntensity/1000)*tpsScale,prefillPoint:{x:x(prefillIntensity),y:y(prefillTops)},xticks,yticks,domain:{xmin,xmax,ymin,ymax}};
 }
 
-if(typeof module!=="undefined")module.exports={simulateMoE,labRoof,calculateKV,expertUnion};
+if(typeof module!=="undefined")module.exports={simulateMoE,labRoof,calculateKV,expertUnion,labKVGeometry};
 </script><script>// Bounded parameter paths. Playback speed is UI time, never simulated hardware time.
 function buildSweepValues(o){
  if(!['up','down'].includes(o.direction))throw new Error('Choose an increase or decrease direction.');
@@ -503,7 +551,7 @@ function mergeRoofDomains(domains){
 if(typeof module!=='undefined')module.exports={buildSweepValues,mergeRoofDomains};
 </script><script>(()=>{
  const defaults=LAB_DEFAULTS
-,keys=Object.keys(defaults),el=id=>document.getElementById('lab-'+id);let initialized=false,lastTrigger=null;
+,keys=Object.keys(defaults),el=id=>document.getElementById('lab-'+id);let initialized=false,lastTrigger=null,labInputs={};
  let computeUnit='TOPS';
  function hardwareLabels(){
   const system=el('system').value,precision=Hardware.normalizePrecision(system,el('precision').value);
@@ -568,14 +616,14 @@ if(typeof module!=='undefined')module.exports={buildSweepValues,mergeRoofDomains
  }
  function update(){
   try{
-   const v=Object.fromEntries(keys.map(k=>[k,typeof defaults[k]==='string'?el(k).value:(el(k).value.trim()===''?NaN:Number(el(k).value))]));
+   const v=readInputs();
    el('active').setAttribute('max',String(v.experts));
    const geometry=v.kvMode==='geometry';el('kvKB').disabled=geometry;for(const k of ['kvLayers','kvHeads','kvDim'])el(k).disabled=!geometry;
    for(const k of ['kvMetadataPct','kvExtraUs'])el(k).disabled=KV_FORMAT_BITS[v.kvFormat]===16;
    document.querySelectorAll('[data-preset],[data-labstep]').forEach(b=>{b.disabled=el(b.dataset.preset||b.dataset.labstep).disabled;});
    const r=simulateMoE(v);
-   show('kvEffective',r.kv.effectiveKB.toFixed(3)+' KB');show('kvPayload',((v.prompt+v.output-1)*v.batch*r.kv.payloadKB/1e6).toFixed(3)+' GB');show('kvMetadata',((v.prompt+v.output-1)*v.batch*r.kv.metadataKB/1e6).toFixed(3)+' GB');show('kvRatio',r.kv.referenceKB?((r.kv.effectiveKB/r.kv.referenceKB)*100).toFixed(1)+'%':'—');
-   show('kvFormula',`16-bit reference ${r.kv.referenceKB.toFixed(3)} KB × ${r.kv.bits}/16 + metadata = ${r.kv.effectiveKB.toFixed(3)} KB per token. Final KV: batch × (prompt + ${v.output-1}) × this size.`);
+   show('kvEffective',r.kv.effectiveKB.toFixed(3)+' KB');show('kvPayload',(((v.priorContext||0)+v.prompt+v.output-1)*v.batch*r.kv.payloadKB/1e6).toFixed(3)+' GB');show('kvMetadata',(((v.priorContext||0)+v.prompt+v.output-1)*v.batch*r.kv.metadataKB/1e6).toFixed(3)+' GB');show('kvRatio',r.kv.referenceKB?((r.kv.effectiveKB/r.kv.referenceKB)*100).toFixed(1)+'%':'—');
+   show('kvFormula',`16-bit reference ${r.kv.referenceKB.toFixed(3)} KB × ${r.kv.bits}/16 + metadata = ${r.kv.effectiveKB.toFixed(3)} KB per token. Final KV: batch × (${v.priorContext||0} + prompt + ${v.output-1}) × this size.`);
    drawRoof(v,r);keys.forEach(k=>el(k).removeAttribute('aria-invalid'));
    show('unionExperts',r.unionExperts);show('totalOutput',r.totalOutput.toLocaleString('en-US'));show('perSequenceTPS',r.feasible?r.perSequenceTPS.toFixed(2):'—');show('tpot',r.feasible?(r.tpot*1000).toFixed(1)+' ms':'—');
    show('tps',r.feasible?r.tps.toFixed(2):'—');show('ttft',r.feasible?r.ttft.toFixed(2):'—');show('quality',r.quality.toFixed(1));
@@ -606,7 +654,7 @@ if(typeof module!=='undefined')module.exports={buildSweepValues,mergeRoofDomains
  }
  // All playback belongs to this one controller. No timers survive Pause/Reset.
  const sweep={timer:null,rows:[],index:-1,baseline:null,key:null,domain:null,running:false};
- function readInputs(){return Object.fromEntries(keys.map(k=>[k,typeof defaults[k]==='string'?el(k).value:(el(k).value.trim()===''?NaN:Number(el(k).value))]));}
+ function readInputs(){return {...labInputs,...Object.fromEntries(keys.map(k=>[k,typeof defaults[k]==='string'?el(k).value:(el(k).value.trim()===''?NaN:Number(el(k).value))]))};}
  function applyInputs(values){keys.forEach(k=>{if(el(k).value!==String(values[k])){el(k).value=String(values[k]);flash(el(k));}});}
  function normalizeInputs(v){if(Number.isInteger(v.experts)&&v.experts>0&&v.active>v.experts)v.active=v.experts;return v;}
  function labelFor(k){return document.querySelector(`label[for="lab-${k}"]`).textContent;}
@@ -677,7 +725,7 @@ if(typeof module!=='undefined')module.exports={buildSweepValues,mergeRoofDomains
   const min=n.hasAttribute('min')?Number(n.getAttribute('min')):-Infinity,max=n.hasAttribute('max')?Number(n.getAttribute('max')):Infinity;
   n.value=String(Math.round(Math.min(max,Math.max(min,v+Number(btn.dataset.delta)))*1e6)/1e6);flash(n);n.dispatchEvent(new Event('input',{bubbles:true}));
  }));
- el('reset').addEventListener('click',()=>{el('system').value='custom';el('precision').value='int8';hardwareLabels();clearSweep('Defaults restored.');sweep.baseline=null;el('sweep-restore').disabled=true;keys.forEach(k=>{if(el(k).value!==String(defaults[k])){el(k).value=String(defaults[k]);flash(el(k));}});update();});
+ el('reset').addEventListener('click',()=>{labInputs={};el('system').value='custom';el('precision').value='int8';hardwareLabels();clearSweep('Defaults restored.');sweep.baseline=null;el('sweep-restore').disabled=true;keys.forEach(k=>{if(el(k).value!==String(defaults[k])){el(k).value=String(defaults[k]);flash(el(k));}});update();});
  function close(){el('modal').classList.add('hidden');if(lastTrigger){lastTrigger.focus();lastTrigger=null;}}
  el('how').addEventListener('click',()=>{if(sweep.running)pauseSweep('Paused while viewing assumptions.');lastTrigger=el('how');el('modal').classList.remove('hidden');el('close').focus();});el('close').addEventListener('click',close);
  el('modal').addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();close();}if(e.key==='Tab'){e.preventDefault();el('close').focus();}});
@@ -697,13 +745,16 @@ if(typeof module!=='undefined')module.exports={buildSweepValues,mergeRoofDomains
    const link=el('return');link.href='./?'+source;
    link.textContent='Inference Lab · 원래 실험 복원';
    try{
-    simulateMoE(cfg);applyInputs(cfg);
+    const extra={};
+    for(const k of ['priorContext','expertPacking','sharedPacking','labReferenceKB','labModel'])
+     if(query.has(k))extra[k]=k==='labModel'?query.get(k):Number(query.get(k));
+    simulateMoE({...cfg,...extra});labInputs=extra;applyInputs(cfg);
     if(Object.hasOwn(Hardware.COMPUTE,system)){
      el('system').value=system;
      el('precision').value=source.get('precision');
     }
-    document.querySelector('.dek').textContent='고정 배치 IFP · 이전 설정에서 구조와 하드웨어를 변환했습니다. PLE 상주 후 남는 공간으로 Expert 캐시를 계산합니다. 기존 KV는 예약 용량에 포함하고 새 입력만 처리합니다. 평균 KV와 캐시 적중률을 쓰며 초기 전체 적재 시간은 제외합니다.';
-   }catch(error){document.querySelector('.dek').textContent='변환 불가 · '+error.message+' 기본 설정을 표시합니다.';}
+    document.querySelector('.dek').textContent='고정 배치 IFP · 이전 설정에서 구조와 하드웨어를 변환했습니다. PLE 상주 후 남는 공간으로 Expert 캐시를 계산합니다. 기존 KV는 상주 용량과 디코드 읽기에 포함합니다. 평균 KV와 캐시 적중률을 쓰며 초기 전체 적재 시간은 제외합니다.';
+   }catch(error){console.error('batch.handoff',{message:error.message});document.querySelector('.dek').textContent='변환 불가 · '+error.message+' 기본 설정을 표시합니다.';}
   }
   const system=query.get('system')||el('system').value;
   const requested=query.has('precision')||query.has('system')?query.get('precision'):el('precision').value;

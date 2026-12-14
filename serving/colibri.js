@@ -193,6 +193,7 @@ function simulateColibriPrefill(c, V, D, P, pin, unitGB, rawUnitGB, profile = co
   const repeatedActivationsPerLayer = Math.max(0, totalActivationsPerLayer - uniquePerLayer);
   let storageRequests = 0;
   let transferEntries = 0;
+  let cpuEntries = 0;
   for (let l = 0; l < c.layers; l++) {
     if (profile.mode === 'legacy') {
       let compulsoryStorage = 0;
@@ -222,6 +223,7 @@ function simulateColibriPrefill(c, V, D, P, pin, unitGB, rawUnitGB, profile = co
     const hostSlots = pin + Math.max(D[l].cap, P[l].cap);
     for (let e = 0; e < uniquePerLayer; e++) {
       const device = colibriExpertDeviceForRun(profile, l, e, c.seed);
+      if (device === 'cpu') cpuEntries++;
       const inVram = device === 'gpu' && V[l].has(e);
       const hostResident = e < pin || D[l].has(e) || (!c.odirect && P[l].has(e));
       if (!inVram && !hostResident) compulsoryStorage++;
@@ -249,22 +251,21 @@ function simulateColibriPrefill(c, V, D, P, pin, unitGB, rawUnitGB, profile = co
   const deviceReserveGB = typeof colibriDeviceReserveGB === 'function' ? colibriDeviceReserveGB(c, profile) : c.arch === 'discrete' ? 0.8 : 0;
   const deviceKvCap = c.arch === 'discrete' && profile.attentionDevice === 'gpu' ? Math.max(0, c.vram - c.vcache - deviceReserveGB) : 0;
   const hostKvFraction = initialKvGB > EPS ? Math.max(0, initialKvGB - deviceKvCap) / initialKvGB : 0;
-  const kvAttentionGB = prompt * (c.context + prompt / 2) * kvPerTokenGB * c.mem.kvTouchFraction;
+  // One prompt GEMM reuses each routed weight. Stream tiled KV once and
+  // write new rows once, independently of the attention touch fraction.
+  const kvAttentionGB = initialKvGB * c.mem.kvTouchFraction + prompt * kvPerTokenGB;
   const kvTransferGB = c.arch === 'discrete' && profile.attentionDevice === 'gpu'
     ? kvAttentionGB * hostKvFraction : 0;
   const transferGB = expertTransferGB + kvTransferGB;
   const transferMs = c.arch === 'discrete'
     ? transferGB / Math.max(EPS, Math.min(c.pcieBW, c.dramBW)) * 1000 : 0;
   let dramTrafficGB;
-  if (profile.mode === 'legacy') {
-    const activeWeightGB = prompt * (c.resident + c.layers * c.active * rawUnitGB);
-    dramTrafficGB = storageGB + (c.arch === 'unified' ? activeWeightGB + kvAttentionGB : expertTransferGB + kvAttentionGB * hostKvFraction);
-  } else if (c.arch === 'unified') {
-    const activeWeightGB = prompt * (c.resident + c.layers * c.active * rawUnitGB);
+  if (c.arch === 'unified') {
+    const activeWeightGB = c.resident + uniquePerLayer * c.layers * rawUnitGB;
     dramTrafficGB = storageGB + activeWeightGB + kvAttentionGB;
   } else {
-    const cpuExpertGB = prompt * c.layers * computeBreakdown.cpuActive * rawUnitGB;
-    const cpuResidentGB = profile.attentionDevice === 'cpu' ? prompt * c.resident : 0;
+    const cpuExpertGB = cpuEntries * rawUnitGB;
+    const cpuResidentGB = profile.attentionDevice === 'cpu' ? c.resident : 0;
     const hostKvGB = profile.attentionDevice === 'cpu' ? kvAttentionGB : kvAttentionGB * hostKvFraction;
     dramTrafficGB = storageGB + expertTransferGB + cpuExpertGB + cpuResidentGB + hostKvGB;
   }
@@ -363,10 +364,17 @@ function simulateColibri(input = readColibri(), options = {}) {
 
   if (!c.cold) {
     for (let l = 0; l < c.layers; l++) {
-      for (let e = 0; e < Math.min(c.experts, cpl(c.vcache, c)); e++) {
-        if (profile.mode === 'legacy' || colibriExpertDeviceForRun(profile, l, e, c.seed) === 'gpu') V[l].put(e);
+      // Map order is oldest first. Restored layers already carry their LRU order.
+      if (!V[l].size && V[l].cap) {
+        const hot = [];
+        for (let e = 0; e < c.experts && hot.length < V[l].cap; e++) {
+          if (profile.mode === 'legacy' || colibriExpertDeviceForRun(profile, l, e, c.seed) === 'gpu') hot.push(e);
+        }
+        for (const e of hot.reverse()) V[l].put(e);
       }
-      for (let e = pin; e < Math.min(c.experts, pin + cpl(c.dcache, c)); e++) D[l].put(e);
+      if (!D[l].size) {
+        for (let e = Math.min(c.experts, pin + D[l].cap) - 1; e >= pin; e--) D[l].put(e);
+      }
     }
   }
 
@@ -401,14 +409,14 @@ function simulateColibri(input = readColibri(), options = {}) {
       tot.pfEvicted++;
     }
   };
-  const flush = t => {
+  const flush = (t, consumed) => {
     for (const [k, x] of [...pending]) {
       if (x.end <= t) {
         const dEvicted = D[x.l].put(x.e);
         const pEvicted = c.odirect ? null : P[x.l].put(x.e);
         pruneReady(x.l, dEvicted);
         pruneReady(x.l, pEvicted);
-        if (D[x.l].has(x.e) || (!c.odirect && P[x.l].has(x.e))) ready.add(k);
+        if (!consumed?.has(k) && (D[x.l].has(x.e) || (!c.odirect && P[x.l].has(x.e)))) ready.add(k);
         pending.delete(k);
       }
     }
@@ -467,7 +475,7 @@ function simulateColibri(input = readColibri(), options = {}) {
     for (let l = 0; l < c.layers; l++) {
       const start = now;
       flush(start);
-      const misses = [];
+      const misses = [], promotions = [], consumed = new Set();
       const gpuHostSources = [];
       let readyAt = start;
       const split = colibriRouteSplitForRun(routes[l], l, profile, c.seed);
@@ -490,8 +498,7 @@ function simulateColibri(input = readColibri(), options = {}) {
           if (ready.delete(k)) tot.pfUseful++;
         } else if (!c.odirect && P[l].get(e)) {
           tot.p++; hits++; if (gpuExpert) gpuHostSources.push(e);
-          const evicted = D[l].put(e);
-          pruneReady(l, evicted);
+          promotions.push(e);
           if (ready.delete(k)) tot.pfUseful++;
         } else if (state.swappedExperts.has(k)) {
           const sj = storage.reserveGB(unitGB, start, 'swap-in-read', 1, 1);
@@ -507,15 +514,13 @@ function simulateColibri(input = readColibri(), options = {}) {
           tokenSwapInGB += unitGB;
           tot.swapExpertInGB += unitGB;
           if (gpuExpert) gpuHostSources.push(e);
-          const evicted = D[l].put(e);
-          pruneReady(l, evicted);
+          promotions.push(e);
         } else if (pending.has(k)) {
           const x = pending.get(k);
           tot.pfUseful++;
           if (x.end > start) tot.pfLate++;
           readyAt = Math.max(readyAt, x.end);
-          flush(readyAt);
-          ready.delete(k);
+          consumed.add(k);
           if (gpuExpert) gpuHostSources.push(e);
         } else {
           misses.push(e);
@@ -593,6 +598,10 @@ function simulateColibri(input = readColibri(), options = {}) {
       }
       tot.stall += exposed + layerDramStallMs;
 
+      // All route lookups see the layer-start membership. Admit only after
+      // resolving every dependency, including coalesced late prefetches.
+      flush(readyAt, consumed);
+      for (const e of promotions) pruneReady(l, D[l].put(e));
       for (const e of misses) {
         const dEvicted = D[l].put(e);
         const pEvicted = c.odirect ? null : P[l].put(e);
@@ -683,7 +692,8 @@ function simulateColibri(input = readColibri(), options = {}) {
 
     const snap = memorySnapshot(c, state, snapshotDyn, pressure, ti + 1, {
       swapInGB: tokenSwapInGB,
-      compressionTrafficGB: tokenCompressionTrafficGB,
+      deviceKVGB: state.deviceKVGB,
+      compressionTrafficGB: touch.compressionTrafficGB,
       dramTrafficGB,
       dramGBs,
       dramUtilization: dramGBs / c.dramBW,
@@ -753,6 +763,10 @@ function simulateColibri(input = readColibri(), options = {}) {
     mode: 'colibri', c, tokens, tot, state, avg, tps, ssdPt, startupStorageGB, decodeStorageGB, hit, prefill, prefillBreakdown, prefillStorageEvents, ttft, agg,
     ssdBound, pcieBound, dramBound, observed, ssdBusy: storage.busy + prefillBreakdown.storageMs, ssdQueue: storage.queue,
     storageByKind: { ...storage.byKind, 'prefill-expert-read': prefillBreakdown.storageGB },
+    initialMemory: {
+      expertCacheGB: admittedInitialDyn.expertGB, pageCacheGB: admittedInitialDyn.pageGB,
+      deviceUsedGB: admittedInitialDyn.deviceGB, deviceKVGB: Math.min(deviceKvCap, initialKvGB)
+    },
     computeProfile,
     quantizationProfile: profile.quantization,
     initialCompressionCpuMs: initialPressure.compressionCpuMs,

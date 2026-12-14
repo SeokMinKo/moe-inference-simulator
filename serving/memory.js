@@ -119,23 +119,31 @@ function completePendingSwapOuts(state, now) {
 }
 
 function scheduleSwapOut(c, state, pressure, storage, now, dynamic) {
-  if (pressure.swapOutGB <= EPS) return { blockedUntil: now, job: null };
-  const job = storage.reserveGB(pressure.swapOutGB, now, 'swap-out-write', 1, c.mem.swapWriteRatio);
-  state.pendingSwapOutJobs.push({ end: job.end, gb: pressure.swapOutGB });
-  state.pendingSwapOutGB += pressure.swapOutGB;
-  pressure.dyn = dynamic();
-
+  let job = null;
+  if (pressure.swapOutGB > EPS) {
+    job = storage.reserveGB(pressure.swapOutGB, now, 'swap-out-write', 1, c.mem.swapWriteRatio);
+    state.pendingSwapOutJobs.push({ end: job.end, gb: pressure.swapOutGB });
+    state.pendingSwapOutGB += pressure.swapOutGB;
+    pressure.dyn = dynamic();
+  }
   let blockedUntil = now;
   const hard = thresholdGB(c, c.mem.hard);
-  if (pressure.dyn.physicalGB > hard + EPS) {
-    blockedUntil = job.end;
+  // Pending writes prevent duplicate reclaim but release no physical bytes
+  // until the serial storage timeline reaches their completion.
+  let excess = pressure.dyn.physicalGB - hard;
+  if (excess > EPS) {
+    for (const pending of state.pendingSwapOutJobs) {
+      blockedUntil = Math.max(blockedUntil, pending.end);
+      excess -= pending.gb;
+      if (excess <= EPS) break;
+    }
     completePendingSwapOuts(state, blockedUntil);
     pressure.dyn = dynamic();
     if (pressure.dyn.physicalGB > hard + EPS) {
       pressure.state = 'OOM';
       pressure.oom = true;
       state.oom = true;
-    }
+    } else if (pressure.state === 'NORMAL') pressure.state = 'SWAP';
   }
   return { blockedUntil, job };
 }
@@ -312,11 +320,15 @@ function applyPressureColibri(c, state, V, D, P, unitGB, token) {
 }
 
 function applyPressureAFM(c, d, state, token) {
+  return applyKVPressure(c, state, token, () => afmDynamic(c, d, state));
+}
+
+function applyKVPressure(c, state, token, dynamic) {
   const out = { pageReclaimGB: 0, expertReclaimGB: 0, swapOutGB: 0, compressionTrafficGB: 0, compressionCpuMs: 0, state: 'NORMAL', oom: false };
   const compress = thresholdGB(c, c.mem.compress);
   const swap = thresholdGB(c, c.mem.swap);
   const hard = thresholdGB(c, c.mem.hard);
-  let dyn = afmDynamic(c, d, state);
+  let dyn = dynamic();
   const eventualPhysicalGB = () => dyn.physicalGB - state.pendingSwapOutGB;
 
   if (c.mem.policy === 'strict') {
@@ -338,7 +350,7 @@ function applyPressureAFM(c, d, state, token) {
       out.compressionTrafficGB += original * (1 + 1 / c.mem.compressionRatio);
       out.compressionCpuMs += original / c.mem.compressionBW * 1000;
       state.totalCompressionTrafficGB += out.compressionTrafficGB;
-      dyn = afmDynamic(c, d, state);
+      dyn = dynamic();
       out.state = 'COMPRESS';
     }
   }
@@ -363,7 +375,7 @@ function applyPressureAFM(c, d, state, token) {
       state.swapStoredGB += stored;
       out.swapOutGB += stored;
     }
-    dyn = afmDynamic(c, d, state);
+    dyn = dynamic();
     if (out.swapOutGB > EPS) out.state = 'SWAP';
   }
 
@@ -388,6 +400,7 @@ function memorySnapshot(c, state, dyn, pressure, token, extra = {}) {
   state.peakDeviceGB = Math.max(state.peakDeviceGB, dyn.deviceGB);
   state.lastState = pressure.state;
   return {
+    ...extra,
     token,
     physicalUsedGB: dyn.physicalGB,
     deviceUsedGB: dyn.deviceGB,
@@ -404,7 +417,6 @@ function memorySnapshot(c, state, dyn, pressure, token, extra = {}) {
     pendingSwapJobs: state.pendingSwapOutJobs.length,
     pageReclaimGB: pressure.pageReclaimGB || 0,
     expertReclaimGB: pressure.expertReclaimGB || 0,
-    compressionTrafficGB: (extra.compressionTrafficGB || 0) + (pressure.compressionTrafficGB || 0),
-    ...extra
+    compressionTrafficGB: (extra.compressionTrafficGB || 0) + (pressure.compressionTrafficGB || 0)
   };
 }

@@ -46,7 +46,7 @@ function nextWaitStatus(tr, index) {
     return `토큰 ${index + 1} 전 메모리 ${tr.memory.pressureState} · 스왑 ${fmt(tr.memory.swapGB, 2)}GB · TPOT ${ms(tr.tpot)}`;
   }
   if (anim.result.mode === 'afm3' && tr.boundary) {
-    return `토큰 ${index + 1} 전 IFP 재선택 · 신규 ${tr.changed}개 / 유지 ${tr.retained}개 · ${mb(tr.readGB)} · 대기 ${ms(tr.exposed)}`;
+    return `토큰 ${index + 1} 전 IFP 재선택 · 신규 ${tr.changed}개 / 유지 ${tr.retained}개 · ${mb(tr.readGB)} · 대기 ${ms(tr.selectMs + tr.exposed)}`;
   }
   return `토큰 ${index + 1} 대기 · TPOT ${ms(tr.tpot)} · ${speed() === 1 ? '실시간' : speed() + '×'}`;
 }

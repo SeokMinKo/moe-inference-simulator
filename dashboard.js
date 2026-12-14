@@ -340,9 +340,9 @@
     const offload = data.find((x) => x.ssdBW > 0);
     const transition = data.find((x) => x.bound === 'SSD');
     const hint = transition
-      ? `비교한 조건 중 Batch ${transition.batch}에서 처음으로 노출된 SSD 대기가 가장 큽니다.`
+      ? `비교한 조건 중 Batch ${transition.batch}에서 처음으로 SSD 서비스 시간이 가장 깁니다.`
       : offload
-        ? `Batch ${offload.batch}에서 SSD 읽기가 발생하지만 비교 구간에서 노출된 대기가 최대 병목인 행은 없습니다.`
+        ? `Batch ${offload.batch}에서 SSD 읽기가 발생하지만 비교 구간에서 SSD 서비스 시간이 가장 긴 행은 없습니다.`
         : data.some((x) => x.tps !== null)
           ? '실행 가능한 배치에서 Decode 중 SSD 읽기가 없습니다.'
           : '실행 가능한 Decode 구간이 없습니다.';
@@ -841,7 +841,7 @@
     const inspect=k=>{
       const key={compute:'peak',dram:'bw',ssd:'ssdBW'}[k], val=Math.min(limits[key][1],v[key]*2);
       const base=Lab.diagnose(v,false)[stage],next=Lab.diagnose({...v,[key]:val},false)[stage];
-      const relevant=k==='ssd'?`평균 ${num(f.ssd.gb/f.seconds,3)} GB/s · 설정 대비 ${pct(f.ssd.gb/f.seconds/v.ssdBW)} · 읽기 ${num(f.ssd.gb*1000,3)} MB`:
+      const relevant=k==='ssd'?`평균 ${num(f.ssd.gb/f.seconds,3)} GB/s · 설정 대비 ${pct(f.ssd.gb/f.seconds/v.ssdBW)} · 읽기 ${num(f.ssd.gb*1000,3)} MB · 노출 대기 ${num(f.ssd.exposedSec*1000,3)} ms`:
         k==='dram'?`전송 ${num(p.traffic,3)} GB · ${num(p.traffic/f.seconds,2)} GB/s · 상주 ${num(Math.min(r.total,v.memory))} GB`:
         `연산량 ${num(p.work,2)} GOP · ${num(p.tops,3)} ${Hardware.unit(v)} · 연산 집약도 ${num(p.oi,2)} op/B`;
       out.hidden=false;

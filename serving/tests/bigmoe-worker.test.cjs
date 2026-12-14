@@ -279,3 +279,18 @@ test('Audit E2 changing one cache control preserves the cache contract',()=>{
   })()`,sandbox);
   assert.deepEqual([...values],[0,'fixed']);
 });
+
+test('C12 V6 one-token TTFT-only artifact round trips and rejects invalid TPOT',()=>{
+  const worker=loadWorker('replay-worker.js');
+  const artifact=vm.runInContext('(()=>{const c={...bigMoeEdgePreset(),output:1};return createScenarioArtifact(c,runSimulationConfig(c));})()',worker.sandbox);
+  const replay=worker.dispatch(JSON.stringify(artifact));
+  assert.equal(replay.error,undefined);
+  console.log('C12',replay.artifact.result.completedTokens,replay.artifact.result.tpotMs);
+  assert.equal(replay.artifact.result.completedTokens,1);
+  assert.equal(replay.artifact.result.tpotMs,null);
+  const longer=vm.runInContext('(()=>{const c={...bigMoeEdgePreset(),output:2};return createScenarioArtifact(c,runSimulationConfig(c));})()',worker.sandbox);
+  longer.result.tpotMs=null;
+  assert.match(worker.dispatch(JSON.stringify(longer)).error,/invalid|non-finite/);
+  artifact.result.tpotMs=-1;
+  assert.match(worker.dispatch(JSON.stringify(artifact)).error,/invalid|non-finite/);
+});

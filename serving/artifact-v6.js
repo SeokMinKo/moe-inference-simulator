@@ -130,8 +130,10 @@ function artifactV6ValidateEnvelope(artifact) {
   if (artifact.telemetryEvidence && artifact.telemetryEvidence.source.architecture !== artifact.config.model.arch) {
     throw new Error('Artifact V6 telemetry evidence architecture does not match config.model.arch.');
   }
-  const resultNumericKeys = ARTIFACT_V5_RESULT_KEYS.filter(key => !['oom', 'modelStatus'].includes(key));
-  if (resultNumericKeys.some(key => !Number.isFinite(artifact.result[key]) || artifact.result[key] < 0) ||
+  const singleToken = artifact.result.completedTokens === 1 && artifact.config.output === 1;
+  const resultNumericKeys = ARTIFACT_V5_RESULT_KEYS.filter(key =>
+    !['oom', 'modelStatus'].includes(key) && !(singleToken && key === 'tpotMs'));
+  if ((singleToken && artifact.result.tpotMs !== null) || resultNumericKeys.some(key => !Number.isFinite(artifact.result[key]) || artifact.result[key] < 0) ||
       !Number.isSafeInteger(artifact.result.completedTokens) || typeof artifact.result.oom !== 'boolean' ||
       typeof artifact.result.modelStatus !== 'string' || artifact.result.modelStatus.trim() === '') {
     throw new Error('Artifact V6 result contains invalid or non-finite metrics.');

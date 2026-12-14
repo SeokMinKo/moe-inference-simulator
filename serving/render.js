@@ -200,7 +200,7 @@ function renderColibri(r) {
       ['서빙 토큰 P50 / P95', `${ms(r.serving.p50TokenMs)} / ${ms(r.serving.p95TokenMs)}`],
       ['공유 SSD 누적 큐 대기 (작업 합계)', ms(r.serving.resources.ssd.queueMs)]
     ] : []),
-    ['단일 요청 TTFT', ms(r.ttft)],
+    [r.c.conc > 1 ? '동시 요청 모델 TTFT' : '단일 요청 TTFT', ms(r.ttft)],
     ['배치 정책 / DRAM / VRAM 캐시', `${r.c.placementInfo.policy} / ${fmt(r.c.dcache, 2)} / ${fmt(r.c.vcache, 2)} GB`],
     ['프리필 임계 경로', `${criticalPath} · ${ms(r.prefill)}`],
     ['프리필 연산/스토리지/PCIe/DRAM', `${ms(prefillPaths.Compute)} / ${ms(prefillPaths.Storage)} / ${ms(prefillPaths.PCIe)} / ${ms(prefillPaths.DRAM)}`],
@@ -256,7 +256,7 @@ function renderAFM(r) {
     ['전환당 평균 읽기', mb(avgSwitch)],
     ['스왑 읽기 / 쓰기', `${fmt(r.storageByKind['swap-in-read'] || 0, 2)} / ${fmt(r.storageByKind['swap-out-write'] || 0, 2)} GB`],
     ['NAND 관측/설정 대역폭', `${fmt(r.observed, 3)} / ${fmt(r.c.ssdBW, 2)} GB/s`],
-    ['단일 요청 TTFT', ms(r.ttft)]
+    [r.c.conc > 1 ? '동시 요청 모델 TTFT' : '단일 요청 TTFT', ms(r.ttft)]
   ]);
   const last = r.tokens[r.tokens.length - 1].memory;
   $('memory').innerHTML = rows([
@@ -337,7 +337,7 @@ function render(r) {
   $('warn').hidden = !r.oom;
   if (r.oom) $('warn').textContent = '시뮬레이션이 OOM/하드 압력에 도달했습니다. 마지막 완료 토큰 이후 결과는 제공되지 않습니다.';
   $('ttft').textContent = ms(r.ttft);
-  $('tpot').textContent = r.tokens.length > 1 ? ms(r.avg) : '—';
+  $('tpot').textContent = r.tokens.length > 1 && Number.isFinite(r.avg) ? ms(r.avg) : '—';
   $('tpsLabel').textContent = '전체 TPS';
   $('tps').textContent = fmt(r.serving?.throughputTPS ?? r.agg ?? r.tps, 2);
   $('ssdpt').textContent = r.mode === 'afm3' ? mb(r.ssdPt) : `${fmt(r.ssdPt, 2)} GB`;
@@ -370,8 +370,8 @@ function render(r) {
 }
 
 function renderTraceTable(r) {
-  const rows = r.tokens.map((token, index) => `<tr><th scope="row">토큰 ${index + 1}</th><td>${fmt(token.tpot, 3)} ms</td><td>${fmt(token.ssdGB || 0, 6)} GB</td><td>${fmt(token.memory.physicalUsedGB, 3)} GB</td><td>${fmt(token.memory.swapGB, 3)} GB</td><td>${token.memory.pressureState}</td></tr>`).join('');
-  $('traceSummary').innerHTML = `<caption>토큰 성능 및 메모리 추적</caption><thead><tr><th scope="col">토큰</th><th scope="col">TPOT</th><th scope="col">SSD</th><th scope="col">물리 메모리</th><th scope="col">스왑 할당 / 처리 중</th><th scope="col">압력</th></tr></thead><tbody>${rows}</tbody>`;
+  const rows = r.tokens.map((token, index) => `<tr><th scope="row">토큰 ${index + 1}</th><td>${fmt(token.tpot, 3)} ms</td><td>${fmt((token.ssdGB || 0) + (token.memory.swapInGB || 0) + (token.memory.swapOutGB || 0), 6)} GB</td><td>${fmt(token.memory.physicalUsedGB, 3)} GB</td><td>${fmt(token.memory.swapGB, 3)} GB</td><td>${token.memory.pressureState}</td></tr>`).join('');
+  $('traceSummary').innerHTML = `<caption>토큰 성능 및 메모리 추적</caption><thead><tr><th scope="col">토큰</th><th scope="col">TPOT</th><th scope="col">SSD (스왑 포함)</th><th scope="col">물리 메모리</th><th scope="col">스왑 할당 / 처리 중</th><th scope="col">압력</th></tr></thead><tbody>${rows}</tbody>`;
 }
 
 function storageIOUnit(yMode) {

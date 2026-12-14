@@ -90,8 +90,8 @@ function deviceInstallModelExtensions() {
       const quantization = c?.quantization || {};
       if (profile?.mode !== 'calibrated' || quantization.dequantMode !== 'separate') return result;
       const expertMB = profile?.quantization?.effectiveExpertMB || c.esize || 0;
-      const cpuDequantMs = deviceDequantCostMs(cpuActive, expertMB, quantization.cpuDequantBW);
-      const gpuDequantMs = deviceDequantCostMs(gpuActive, expertMB, quantization.gpuDequantBW);
+      const cpuDequantMs = deviceDequantCostMs(cpuActive, expertMB, quantization.cpuDequantBW) / (prefill ? profile.cpu.prefillSpeedup : 1);
+      const gpuDequantMs = deviceDequantCostMs(gpuActive, expertMB, quantization.gpuDequantBW) / (prefill ? profile.gpu.prefillSpeedup : 1);
       const cpuExpertMs = result.cpuExpertMs + cpuDequantMs;
       const gpuExpertMs = result.gpuExpertMs + gpuDequantMs;
       const exposedExpertMs = typeof combineColibriDevicePhases === 'function'

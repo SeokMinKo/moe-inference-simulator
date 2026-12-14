@@ -7,7 +7,7 @@ const close=(a,b)=>assert.ok(Math.abs(a-b)<1e-7,a+' vs '+b);
 test('80% overlap exposes only 4.52 ms and all views identify DRAM',()=>{
  const v={...base,memory:24,ssdBW:4,overlap:80},r=L.diagnose(v),f=L.flow(v,r,'decode');
  assert.equal(L.sweep(v)[0].bound,'DRAM');assert.equal(X.point(v).bound,'DRAM');
- close(f.ssd.time,.2*r.decode.ioMs/1000);close(f.ssd.time+f.dram.time,f.seconds);
+ close(f.ssd.time,r.decode.ioMs/1000);close(f.ssd.exposedSec,.2*f.ssd.time);close(f.ssd.exposedSec+f.dram.time,f.seconds);
  assert.equal(r.decode.tps.toFixed(2),'23.82');
  const a=X.sensitivity(v);assert.ok(a.find(x=>x.key==='bw').gain>a.find(x=>x.key==='ssdBW').gain);
 });

@@ -224,3 +224,9 @@ test('Audit D1 a lone request defaults to no waiting for a batch and grouped req
   assert.equal(run(1,2),run(1,0)+2);
   assert.ok(Math.abs(run(2,2)-run(2,0)-2)<1e-9);
 });
+
+test('C9 staggered calibrated requests cannot bypass shared KV admission',()=>{
+  const c=config({arch:'unified',host:12,vcache:0,vram:0,conc:2,context:5000,kvKB:1000,output:2});
+  assert.match(sim.simulateServing(c,requests(2,2,1)).error||'',/OOM/);
+  assert.equal(sim.simulateServing(c,requests(2,2,10000)).completedTokens,4);
+});

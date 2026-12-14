@@ -429,7 +429,14 @@ function cprops(){
  const p=Hardware.precisionFor(state.compute,state.precision);
  return {...COMPUTE[state.compute],...p,peak:invalidPeak()?null:state.peakOverride??Hardware.rate(p)};
 }
-function uniqueExpertCount(model,batch){const {expertCount:E,k}=model;if(state.routing==='same')return k;if(state.routing==='disjoint')return Math.min(E,k*batch);return E*(-Math.expm1(batch*Math.log1p(-k/E)));}
+function uniqueExpertCount(model,batch,tokens=1){
+ const {expertCount:E,k}=model;
+ const union=n=>n===1?k:E*(-Math.expm1(n*Math.log1p(-k/E)));
+ // Prompt positions are independent. Routing only couples different sequences.
+ if(batch===1||state.routing==='same')return union(tokens);
+ if(state.routing==='disjoint')return Math.min(E,batch*union(tokens));
+ return union(batch*tokens);
+}
 // Solve shared + bank = main and shared + bank * k/E = active when both are specified.
 function expertPoolB(model){
  return model.expertPoolFraction==null
@@ -469,7 +476,7 @@ function calcPrefill(model,memKey=state.memory,B=state.batch,baseline=false){
  const m=mprops(memKey,baseline),c=cprops(),N=B*state.promptTokens,bytesPerParam=state.bits/8,expPool=expertPoolB(model);
  const routedPerToken=expPool*model.k/model.expertCount;
  const sharedB=Math.max(.1,model.activeB-routedPerToken);
- const unionB=expPool*uniqueExpertCount(model,N)/model.expertCount;
+ const unionB=expPool*uniqueExpertCount(model,B,state.promptTokens)/model.expertCount;
  const kvWriteGB=cacheGB(model,state.promptTokens,B,'prefill');
  const bytesGB=(sharedB+unionB)*bytesPerParam+kvWriteGB+model.lookupGB*N;
  const opG=2*model.activeB*N*(1+.02*Math.pow(state.promptTokens/4096,.25));

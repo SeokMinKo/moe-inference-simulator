@@ -126,3 +126,16 @@ test('device Advisor scores compute pressure from the same aggregate evidence', 
   assert.equal(compute.evidence.find(item => item.label === 'Shared compute busy').value, 99);
   assert.equal(compute.evidence.find(item => item.label === 'Shared compute queue fraction').value, 1);
 });
+
+test('C1 separate dequantization uses each device prefill speedup',()=>{
+  const c=config({layers:75,active:8,experts:256,esize:19,prompt:128});
+  c.compute.attentionDevice=c.compute.expertDevice='cpu';
+  c.quantization.manualExpertMB=19;
+  c.quantization.cpuDequantBW=25;
+  c.quantization.dequantMode='separate';
+  const profile=sim.deriveColibriDeviceProfile(c);
+  const cost=p=>sim.colibriLayerCompute(c,profile,8,0,p).dequantMs*75*128;
+  console.log('C1 separate',cost(false),cost(true));
+  assert.ok(Math.abs(cost(true)-29184)<1e-8);
+  assert.ok(Math.abs(cost(false)-58368)<1e-8);
+});

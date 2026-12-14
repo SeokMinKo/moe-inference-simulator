@@ -268,7 +268,18 @@ const url = process.env.LAB_URL || 'http://127.0.0.1:8844/';
       await page.click('#lb-alt');
       await page.click('#run');
       await page.waitForSelector('.lb-delta');
+      // This custom workload is storage-bound. Check the DRAM traffic
+      // separately so a token-wise reread cannot hide behind the same TTFT.
       assert.match(await page.innerText('.lb-delta'), /TTFT 113[.]64배/);
+      const prefill = await page.evaluate(() => {
+        const { c, prefillBreakdown: p } = lastResult;
+        const union = c.resident + c.layers * p.uniquePerLayer * c.esize / 1000;
+        const kv = (c.context + c.prompt) * c.kvKB * c.conc / 1e6;
+        return { hostReads: p.dramTrafficGB - p.storageGB, limit: union + 2 * kv,
+          storageMs: p.storageMs, elapsedMs: p.ms };
+      });
+      assert.ok(prefill.hostReads > 0 && prefill.hostReads <= prefill.limit + 1e-9);
+      assert.equal(prefill.elapsedMs, prefill.storageMs);
       await page.goto(url + '?mode=e2e&system=edge&model=custom');
       await page.click('#stress');
       await page.getByText(/합성 P99 평균/).waitFor();

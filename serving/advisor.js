@@ -176,7 +176,8 @@ function advisorMemoryResources(r) {
   const c = r.c || {};
   const state = r.state || {};
   const tokens = r.tokens || [];
-  const runElapsed = Math.max(1e-9, advisorFinite(r.ttft) + tokens.slice(1).reduce((sum, token) => sum + advisorFinite(token.tpot), 0));
+  const runElapsed = Math.max(1e-9, tokens[0]?.phase === 'first-token' ? r.serving.makespanMs :
+    advisorFinite(r.ttft) + tokens.slice(1).reduce((sum, token) => sum + advisorFinite(token.tpot), 0));
   const initialSwapServiceMs = advisorFinite(r.initialSwapServiceMs);
   const tokenSwapServiceMs = tokens.reduce((sum, token) => sum + advisorFinite(token.swapServiceMs), 0);
   const storageMs = initialSwapServiceMs + tokenSwapServiceMs;
@@ -231,8 +232,11 @@ function createBottleneckInsight(r) {
   }
   const tokens = Array.isArray(r.tokens) ? r.tokens : [];
   if (!tokens.length) return createBottleneckInsight({ error: 'No token completed.' });
-  const first = tokens[0];
-  const decodeTokens = tokens.slice(1);
+  const live = tokens[0].phase === 'first-token';
+  const firstTokens = live ? tokens.filter(t => t.phase === 'first-token') : [tokens[0]];
+  const decodeTokens = live ? tokens.filter(t => t.phase === 'decode') : tokens.slice(1);
+  const pressureSnapshot = population => population.reduce((peak, token) =>
+    advisorCapacityScore(token.memory, r.c) > advisorCapacityScore(peak, r.c) ? token.memory : peak, population[0].memory);
   const decodeNote = decodeTokens.length ? 'Tokens after the first.' : 'Unavailable: no tokens completed after the first token.';
   const forcedOom = Boolean(r.oom || r.state?.oom);
   return {
@@ -241,8 +245,8 @@ function createBottleneckInsight(r) {
     disclaimer: forcedOom ? `${baseDisclaimer} OOM occurred; only completed token evidence is valid.` : baseDisclaimer,
     phases: [
       { id: 'prefill', label: 'Prefill', note: 'Prompt path before decode.', resources: advisorPrefillResources(r) },
-      { id: 'first-token', label: 'First token', note: 'First decode token after prefill.', resources: advisorTimedResources([first], r.c, first.tpot, r.mode, first.memory, 'First completed token.', 'first-token', r.serving) },
-      { id: 'decode', label: 'Decode', note: decodeNote, resources: decodeTokens.length ? advisorTimedResources(decodeTokens, r.c, advisorAverage(decodeTokens, token => token.tpot), r.mode, decodeTokens[decodeTokens.length - 1].memory, decodeNote, 'decode', r.serving) : advisorUnavailableResources(r.mode, decodeNote) },
+      { id: 'first-token', label: 'First token', note: 'First decode token after prefill.', resources: advisorTimedResources(firstTokens, r.c, advisorAverage(firstTokens, token => token.tpot), r.mode, pressureSnapshot(firstTokens), 'First completed token.', 'first-token', r.serving) },
+      { id: 'decode', label: 'Decode', note: decodeNote, resources: decodeTokens.length ? advisorTimedResources(decodeTokens, r.c, advisorAverage(decodeTokens, token => token.tpot), r.mode, live ? pressureSnapshot(decodeTokens) : decodeTokens[decodeTokens.length - 1].memory, decodeNote, 'decode', r.serving) : advisorUnavailableResources(r.mode, decodeNote) },
       { id: 'memory-pressure', label: 'Memory pressure', note: forcedOom ? 'OOM: metrics stop at the last completed token.' : 'Peak and cumulative pressure across completed tokens.', resources: advisorMemoryResources(r) }
     ]
   };

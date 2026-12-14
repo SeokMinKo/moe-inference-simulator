@@ -1,6 +1,6 @@
 (()=>{
  const defaults=LAB_DEFAULTS
-,keys=Object.keys(defaults),el=id=>document.getElementById('lab-'+id);let initialized=false,lastTrigger=null;
+,keys=Object.keys(defaults),el=id=>document.getElementById('lab-'+id);let initialized=false,lastTrigger=null,labInputs={};
  let computeUnit='TOPS';
  function hardwareLabels(){
   const system=el('system').value,precision=Hardware.normalizePrecision(system,el('precision').value);
@@ -65,14 +65,14 @@
  }
  function update(){
   try{
-   const v=Object.fromEntries(keys.map(k=>[k,typeof defaults[k]==='string'?el(k).value:(el(k).value.trim()===''?NaN:Number(el(k).value))]));
+   const v=readInputs();
    el('active').setAttribute('max',String(v.experts));
    const geometry=v.kvMode==='geometry';el('kvKB').disabled=geometry;for(const k of ['kvLayers','kvHeads','kvDim'])el(k).disabled=!geometry;
    for(const k of ['kvMetadataPct','kvExtraUs'])el(k).disabled=KV_FORMAT_BITS[v.kvFormat]===16;
    document.querySelectorAll('[data-preset],[data-labstep]').forEach(b=>{b.disabled=el(b.dataset.preset||b.dataset.labstep).disabled;});
    const r=simulateMoE(v);
-   show('kvEffective',r.kv.effectiveKB.toFixed(3)+' KB');show('kvPayload',((v.prompt+v.output-1)*v.batch*r.kv.payloadKB/1e6).toFixed(3)+' GB');show('kvMetadata',((v.prompt+v.output-1)*v.batch*r.kv.metadataKB/1e6).toFixed(3)+' GB');show('kvRatio',r.kv.referenceKB?((r.kv.effectiveKB/r.kv.referenceKB)*100).toFixed(1)+'%':'—');
-   show('kvFormula',`16-bit reference ${r.kv.referenceKB.toFixed(3)} KB × ${r.kv.bits}/16 + metadata = ${r.kv.effectiveKB.toFixed(3)} KB per token. Final KV: batch × (prompt + ${v.output-1}) × this size.`);
+   show('kvEffective',r.kv.effectiveKB.toFixed(3)+' KB');show('kvPayload',(((v.priorContext||0)+v.prompt+v.output-1)*v.batch*r.kv.payloadKB/1e6).toFixed(3)+' GB');show('kvMetadata',(((v.priorContext||0)+v.prompt+v.output-1)*v.batch*r.kv.metadataKB/1e6).toFixed(3)+' GB');show('kvRatio',r.kv.referenceKB?((r.kv.effectiveKB/r.kv.referenceKB)*100).toFixed(1)+'%':'—');
+   show('kvFormula',`16-bit reference ${r.kv.referenceKB.toFixed(3)} KB × ${r.kv.bits}/16 + metadata = ${r.kv.effectiveKB.toFixed(3)} KB per token. Final KV: batch × (${v.priorContext||0} + prompt + ${v.output-1}) × this size.`);
    drawRoof(v,r);keys.forEach(k=>el(k).removeAttribute('aria-invalid'));
    show('unionExperts',r.unionExperts);show('totalOutput',r.totalOutput.toLocaleString('en-US'));show('perSequenceTPS',r.feasible?r.perSequenceTPS.toFixed(2):'—');show('tpot',r.feasible?(r.tpot*1000).toFixed(1)+' ms':'—');
    show('tps',r.feasible?r.tps.toFixed(2):'—');show('ttft',r.feasible?r.ttft.toFixed(2):'—');show('quality',r.quality.toFixed(1));
@@ -103,7 +103,7 @@
  }
  // All playback belongs to this one controller. No timers survive Pause/Reset.
  const sweep={timer:null,rows:[],index:-1,baseline:null,key:null,domain:null,running:false};
- function readInputs(){return Object.fromEntries(keys.map(k=>[k,typeof defaults[k]==='string'?el(k).value:(el(k).value.trim()===''?NaN:Number(el(k).value))]));}
+ function readInputs(){return {...labInputs,...Object.fromEntries(keys.map(k=>[k,typeof defaults[k]==='string'?el(k).value:(el(k).value.trim()===''?NaN:Number(el(k).value))]))};}
  function applyInputs(values){keys.forEach(k=>{if(el(k).value!==String(values[k])){el(k).value=String(values[k]);flash(el(k));}});}
  function normalizeInputs(v){if(Number.isInteger(v.experts)&&v.experts>0&&v.active>v.experts)v.active=v.experts;return v;}
  function labelFor(k){return document.querySelector(`label[for="lab-${k}"]`).textContent;}
@@ -174,7 +174,7 @@
   const min=n.hasAttribute('min')?Number(n.getAttribute('min')):-Infinity,max=n.hasAttribute('max')?Number(n.getAttribute('max')):Infinity;
   n.value=String(Math.round(Math.min(max,Math.max(min,v+Number(btn.dataset.delta)))*1e6)/1e6);flash(n);n.dispatchEvent(new Event('input',{bubbles:true}));
  }));
- el('reset').addEventListener('click',()=>{el('system').value='custom';el('precision').value='int8';hardwareLabels();clearSweep('Defaults restored.');sweep.baseline=null;el('sweep-restore').disabled=true;keys.forEach(k=>{if(el(k).value!==String(defaults[k])){el(k).value=String(defaults[k]);flash(el(k));}});update();});
+ el('reset').addEventListener('click',()=>{labInputs={};el('system').value='custom';el('precision').value='int8';hardwareLabels();clearSweep('Defaults restored.');sweep.baseline=null;el('sweep-restore').disabled=true;keys.forEach(k=>{if(el(k).value!==String(defaults[k])){el(k).value=String(defaults[k]);flash(el(k));}});update();});
  function close(){el('modal').classList.add('hidden');if(lastTrigger){lastTrigger.focus();lastTrigger=null;}}
  el('how').addEventListener('click',()=>{if(sweep.running)pauseSweep('Paused while viewing assumptions.');lastTrigger=el('how');el('modal').classList.remove('hidden');el('close').focus();});el('close').addEventListener('click',close);
  el('modal').addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();close();}if(e.key==='Tab'){e.preventDefault();el('close').focus();}});
@@ -194,13 +194,16 @@
    const link=el('return');link.href='./?'+source;
    link.textContent='Inference Lab · 원래 실험 복원';
    try{
-    simulateMoE(cfg);applyInputs(cfg);
+    const extra={};
+    for(const k of ['priorContext','expertPacking','sharedPacking','labReferenceKB','labModel'])
+     if(query.has(k))extra[k]=k==='labModel'?query.get(k):Number(query.get(k));
+    simulateMoE({...cfg,...extra});labInputs=extra;applyInputs(cfg);
     if(Object.hasOwn(Hardware.COMPUTE,system)){
      el('system').value=system;
      el('precision').value=source.get('precision');
     }
-    document.querySelector('.dek').textContent='고정 배치 IFP · 이전 설정에서 구조와 하드웨어를 변환했습니다. PLE 상주 후 남는 공간으로 Expert 캐시를 계산합니다. 기존 KV는 예약 용량에 포함하고 새 입력만 처리합니다. 평균 KV와 캐시 적중률을 쓰며 초기 전체 적재 시간은 제외합니다.';
-   }catch(error){document.querySelector('.dek').textContent='변환 불가 · '+error.message+' 기본 설정을 표시합니다.';}
+    document.querySelector('.dek').textContent='고정 배치 IFP · 이전 설정에서 구조와 하드웨어를 변환했습니다. PLE 상주 후 남는 공간으로 Expert 캐시를 계산합니다. 기존 KV는 상주 용량과 디코드 읽기에 포함합니다. 평균 KV와 캐시 적중률을 쓰며 초기 전체 적재 시간은 제외합니다.';
+   }catch(error){console.error('batch.handoff',{message:error.message});document.querySelector('.dek').textContent='변환 불가 · '+error.message+' 기본 설정을 표시합니다.';}
   }
   const system=query.get('system')||el('system').value;
   const requested=query.has('precision')||query.has('system')?query.get('precision'):el('precision').value;

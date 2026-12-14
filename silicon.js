@@ -244,7 +244,7 @@ function render(v,r,phase,paused,format){
  <div class="flow-key"><span data-level="high">높음 ≥70%</span><span data-level="medium">중간 30–70% 미만</span><span data-level="low">낮음 &lt;30%</span><span data-level="idle">유휴</span>
  <details><summary>구조와 계산 근거</summary>
  <div>${spec} · ${modelNote} 칩과 배선은 설명용 도식입니다. 패키지의 실제 배치, 채널 수, 캐시 적중률과 소자별 사용률을 나타내지 않습니다. CPU와 제어부는 실행 경로를 설명하며 개별 지연을 부과하지 않습니다.</div>
- <div>${step} 시간은 ${duration(f.seconds)}입니다. 연산량 ${fmt(p.work/1000,4)} TOP, DRAM 전송 ${bytes(p.traffic)}, 저장장치 읽기 ${bytes(f.ssd.gb)}를 기준으로 자원별 시간을 계산합니다. 연산과 DRAM이 겹쳐 합계가 100%를 넘을 수 있습니다. DMA 적재 비용은 저장장치 시간에 포함합니다. ${p.calibrated?'단계 시간에는 엔진 보간을 적용했습니다.':''}</div>
+ <div>${step} 시간은 ${duration(f.seconds)}입니다. 연산량 ${fmt(p.work/1000,4)} TOP, DRAM 전송 ${bytes(p.traffic)}, 저장장치 읽기 ${bytes(f.ssd.gb)}를 기준으로 자원별 시간을 계산합니다. 연산, DRAM, 저장장치 서비스가 겹쳐 합계가 100%를 넘을 수 있습니다. 저장장치 노출 대기는 ${duration(f.ssd.exposedSec)}입니다. DMA 적재 비용은 저장장치 시간에 포함합니다. ${p.calibrated?'단계 시간에는 엔진 보간을 적용했습니다.':''}</div>
  <div>${pp?'Prefill 전 구간을 합산했습니다.':'Decode 1회 평균입니다.'} 전송이 없는 선은 정지합니다. 빛의 이동 속도는 실제 지연을 나타내지 않습니다.</div></details></div></section>`;
 }
 function bind(){

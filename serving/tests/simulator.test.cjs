@@ -18,7 +18,7 @@ const source = ['core.js', 'config.js', 'memory.js', 'colibri.js', 'afm.js']
     .map(file => `\n${fs.readFileSync(path.join(root, file), 'utf8')}`)
     .join('') + `
 globalThis.__simulator = {
-  StorageResource,
+  StorageResource, tokenWork, mergeColibriCacheState, cpl, addPressureWork,
   createMemoryState,
   touchMemoryAtTokenStart,
   SharedServingResource,
@@ -2872,4 +2872,201 @@ test('Colibri allows no cached KV when prefill supplies context to concurrent re
   const result = simulator.simulateServing(config, ['a', 'b'].map(id => ({ id, arrivalMs: 0, output: 3 })));
   assert.equal(result.completedTokens, 6);
   assert.ok(result.requests.every(request => Number.isFinite(request.ttftMs)));
+});
+
+function pipelineConfig(overrides={}) {
+  return afmConfig({layers:44,hidden:1536,projections:3,expertWidth:256,activeDim:11776,
+    active:46,shared:23,routed:23,packing:1.08,totalB:20,commonGB:1.4,host:64,
+    context:1,output:65,attn:18,ffn:22,runtime:2,periodicSel:3,initSel:10,ssdBW:9.2,
+    patchBase:2,patchBW:60,overlap:.65,chunks:2,chunkMode:'pipelined',doubleBuffer:true,...overrides});
+}
+
+test('C1 4096-token Qwen4 prefill reads one resident union and tiled KV',()=>{
+  const bank=(36.2-11.5-3.14)/(1-8/256);
+  const c=colibriConfig({host:128,dramBW:256,prompt:4096,context:0,layers:40,
+    pinned:0,cold:false,dcache:bank+.001,resident:36.2-bank,esize:bank*1000/(1.03*40*256),kvKB:36});
+  const rows=[4.5,10,20].map(prefillSpeedup=>simulator.simulateColibri({...c,prefillSpeedup}).prefillBreakdown);
+  console.log('C1',rows.map(x=>[x.storageGB,x.dramTrafficGB,x.ms]));
+  for(const [i,r] of rows.entries()){
+    assert.equal(r.storageGB,0);
+    assert.ok(r.dramTrafficGB<=2*(36.2+c.prompt*c.kvKB/1e6));
+    if(i)assert.ok(r.ms<rows[i-1].ms);
+  }
+});
+
+test('C5 double buffering hides only the K-1 overlapping chunks',()=>{
+  const runs=[1,2,4,8,16].map(chunks=>simulator.simulateAFM(pipelineConfig({chunks})));
+  console.log('C5',runs.map(r=>r.boundaryTPOT));
+  for(const [i,r] of runs.entries()){
+    const t=r.tokens[32],load=t.readMs+t.patchMs;
+    assert.ok(Math.abs(t.exposed-load+Math.min(load,22)*(1-1/r.c.chunks))<1e-9);
+    if(i)assert.ok(r.boundaryTPOT<=runs[i-1].boundaryTPOT);
+  }
+});
+
+test('C7 pending writes remain physical until completed, including zero new swap',()=>{
+  const c=colibriConfig({host:100,context:25,prompt:0,output:12,kvKB:1e6,ssdBW:.1,
+    layers:1,experts:1,active:1,esize:10,resident:65.2,dcache:.1,minDCache:.1,pinned:0,cold:false,
+    mem:memoryPolicy({osReservedGB:0,minHeadroomGB:0,policy:'swap',soft:.7,compress:.75,swap:.8,
+      hard:.95,swapEnabled:true,swapCapacityGB:14,kvTouchFraction:0})});
+  const r=simulator.simulateColibri(c);
+  console.log('C7',r.oom,r.state.peakPhysicalGB,r.tokens.map(t=>t.memory.physicalUsedGB));
+  assert.equal(r.tokens.length,12);
+  assert.ok(r.tokens.some(t=>t.memory.swapOutGB===0 && t.tpot>1000));
+  assert.ok(r.tokens.every(t=>t.memory.physicalUsedGB<=95+1e-9));
+  assert.ok(r.state.peakPhysicalGB<=95+1e-9);
+  const oom=simulator.simulateColibri({...c,output:20});
+  assert.equal(oom.oom,true);
+  assert.ok(oom.tokens.every(t=>t.memory.physicalUsedGB<=95+1e-9));
+});
+
+test('C8 all routes observe the same layer-start cache before late admission',()=>{
+  const c=colibriConfig({layers:2,experts:16,active:4,esize:10,dcache:.042,pinned:0,prompt:0,
+    odirect:true,cold:true,corr:1,pf:true,recall:1,precision:1,budget:100,output:3,seed:42,attn:0,ems:0});
+  const r=simulator.simulateColibri(c);
+  console.log('C8',r.tokens.map(t=>[t.demandRequests,t.hit]),r.tot.pfLate);
+  assert.deepEqual([r.tokens[1].demandRequests,r.tokens[1].hit,r.tot.pfLate],[2,.5,4]);
+  assert.equal(r.tot.pfUseful,4);
+  assert.equal(r.tot.pfEvicted,0);
+});
+
+test('C9 staggered and unequal overlapping requests enforce joint memory, release at completion',()=>{
+  const c=pipelineConfig({host:24,context:50000,conc:2,output:10,
+    mem:memoryPolicy({osReservedGB:0,minHeadroomGB:0})});
+  for(const [arrivalMs,output] of [[0,10],[1,10],[1,8],[0,8],[1e6,10]]){
+    const specs=[{id:'a',arrivalMs:0,output:10},{id:'b',arrivalMs,output}];
+    const direct=simulator.simulateServing(c,specs),run=simulator.runSimulationConfig(c,{},specs);
+    console.log('C9',arrivalMs,output,direct.error,direct.completedTokens,run.error);
+    for(const s of [direct,run]){
+      if(arrivalMs<100)assert.match(s.error||'',/OOM/);
+      else assert.equal(s.error,undefined);
+    }
+  }
+});
+
+test('C9 thrashing state, decode tokens and Advisor share one memory population',()=>{
+  const c=afmConfig({conc:16,host:64,context:20000,kvKB:182,output:4,ssdBW:9.2});
+  const r=simulator.runSimulationConfig(c);
+  const phases=simulator.createBottleneckInsight(r).phases;
+  const score=(phase,id)=>phases.find(p=>p.id===phase).resources.find(x=>x.id===id).score;
+  console.log('C9 pressure',r.state.lastState,r.tokens.at(-1).memory.pressureState,
+    r.state.totalSwapInGB,score('memory-pressure','storage'),score('decode','capacity-policy'));
+  assert.equal(r.state.lastState,'THRASH');
+  assert.equal(r.tokens.at(-1).memory.pressureState,'THRASH');
+  assert.ok(score('memory-pressure','storage')>0 && score('decode','capacity-policy')>=90);
+  assert.ok(Math.abs(r.tokens.reduce((n,t)=>n+t.memory.swapInGB,0)-r.state.totalSwapInGB)<1e-9);
+});
+
+test('C10 compression work is neither subtracted from compute nor charged as idle time',()=>{
+  const mem=memoryPolicy({policy:'swap',soft:.4,compress:.5,swap:.9,compressionRatio:2,compressionEnabled:true,minHeadroomGB:0});
+  const c=colibriConfig({layers:1,experts:1,active:1,host:32,resident:0,pinned:0,context:12,prompt:0,kvKB:1e6,mem,output:2});
+  const r=simulator.simulateColibri(c),token=r.tokens[0],work=simulator.tokenWork(token);
+  console.log('C10 CPU',token.computeOnlyMs,work.computeMs,work.memoryCpuMs);
+  assert.ok(token.memoryCpuMs>token.computeOnlyMs);
+  assert.equal(work.computeMs,token.computeOnlyMs);
+  const blank={memory:{swapInGB:0,swapOutGB:0,compressionTrafficGB:0}};
+  const extra=simulator.tokenWork(blank);
+  const wait=simulator.addPressureWork({tokens:[{...blank,memoryCpuMs:473.4}],n:2},0,blank,extra,c);
+  assert.equal(extra.memoryCpuMs,236.7);
+  assert.equal(wait,0);
+});
+
+test('C10 AFM and Colibri snapshots include touch and new compression exactly once',()=>{
+  const mem=memoryPolicy({policy:'swap',soft:.4,compress:.5,swap:.9,compressionRatio:2,compressionEnabled:true,minHeadroomGB:0});
+  const common={host:18,context:1,kvKB:1e6,mem,output:4,prompt:0};
+  for(const r of [simulator.simulateAFM(afmConfig(common)),simulator.simulateColibri(colibriConfig({...common,pinned:0,resident:0,dcache:0}))]){
+    const sum=r.tokens.reduce((n,t)=>n+t.memory.compressionTrafficGB,0);
+    console.log('C10 compression',r.mode,sum,r.state.totalCompressionTrafficGB);
+    assert.ok(sum>0 && Math.abs(sum-r.state.totalCompressionTrafficGB)<1e-9);
+  }
+});
+
+test('C10 single-request pipelined AFM scheduler retains exact token intervals',()=>{
+  const c=pipelineConfig({chunks:4,ssdBW:100}),r=simulator.simulateAFM(c);
+  const s=simulator.simulateServing(c,[{id:'a',arrivalMs:0,output:c.output}],{batchWindowMs:0});
+  const tokens=s.requests[0].tokens;
+  console.log('C10 TPOT',r.tokens[32].tpot,tokens[32].tpotMs);
+  tokens.forEach((t,i)=>assert.ok(Math.abs(t.tpotMs-(i?r.tokens[i].tpot:r.ttft))<1e-9));
+});
+
+test('C11 merged tiers respect per-layer packing, restored warm LRU is preserved',()=>{
+  const c=colibriConfig({arch:'discrete',vram:16,vcache:4,dcache:30,page:5,odirect:false});
+  const state=offset=>Object.fromEntries(['v','d','p'].map((tier,i)=>[tier,Array.from({length:75},()=>Array.from({length:[2,20,3][i]},(_,j)=>offset+j))]));
+  const merged=simulator.mergeColibriCacheState(state(0),state(100),c);
+  console.log('C11 caps',Object.values(merged).map(a=>a[0].length));
+  for(const [tier,cap] of [['v',2],['d',20],['p',3]]){
+    for(const layer of merged[tier])assert.deepEqual(Array.from(layer),Array.from({length:cap},(_,i)=>100+i));
+  }
+});
+
+test('C11 warm cache restores nonempty layers and keeps rank zero most recent',()=>{
+  const c=colibriConfig({layers:1,active:1,experts:16,esize:10,pinned:.011,dcache:.032,prompt:0,cold:false,output:1,seed:3});
+  const restored=simulator.simulateColibri(c,{cacheState:{d:[[9,10,11]]}});
+  console.log('C11 restore',restored.ev,restored.cacheState.d[0]);
+  assert.equal(restored.ev,0);
+  assert.deepEqual(Array.from(restored.cacheState.d[0]),[9,10,11]);
+  const warm=simulator.simulateColibri({...c,pinned:0,seed:42});
+  assert.deepEqual(Array.from(warm.cacheState.d[0]),[1,0,6]);
+});
+
+test('C9 asynchronous growth and swap include only live KV, not all configured outputs',()=>{
+  const c=afmConfig({conc:2,host:12,context:3,kvKB:1e6,output:3,attn:10,ssdBW:10,
+    mem:memoryPolicy({osReservedGB:0,minHeadroomGB:0})});
+  const specs=[{id:'a',arrivalMs:0,output:3},{id:'b',arrivalMs:1,output:2}];
+  assert.equal(simulator.simulateServing(c,specs).oom,true);
+  const swap={...c,mem:{...c.mem,policy:'swap',swapEnabled:true,swapCapacityGB:8,soft:.5,compress:.6,swap:.7}};
+  const r=simulator.runSimulationConfig(swap,{},specs);
+  assert.equal(r.error,undefined);
+  assert.ok(r.state.totalSwapOutGB>0);
+  assert.ok(Math.abs(r.state.totalSwapOutGB+r.state.totalSwapInGB-r.serving.resources.ssd.workGB)<1e-8);
+  assert.ok(r.tokens.every(t=>t.memory.physicalUsedGB<=12+1e-9));
+  const io=simulator.buildStorageIOBuckets(r).reduce((sum,b)=>sum+b.bucketGB,0);
+  assert.ok(Math.abs(io-r.serving.resources.ssd.workGB)<1e-8,io+' vs '+r.serving.resources.ssd.workGB);
+  assert.ok(r.state.peakDramGBs>0 && r.state.peakDramGBs<=swap.dramBW+1e-9);
+  const sequential=simulator.runSimulationConfig(c,{},[specs[0],{...specs[1],arrivalMs:10000}]);
+  assert.equal(sequential.error,undefined);
+  assert.ok(sequential.state.peakPhysicalGB<10);
+});
+
+test('C9 asymmetric summaries exclude every first token from the decode population',()=>{
+  const c=afmConfig({conc:2,host:64,context:2,output:1,attn:10});
+  const specs=[{id:'a',arrivalMs:0,output:1},{id:'b',arrivalMs:1,output:1}];
+  const r=simulator.runSimulationConfig(c,{},specs);
+  assert.equal(r.serving.p50TokenMs,null);
+  const decode=simulator.createBottleneckInsight(r).phases.find(p=>p.id==='decode');
+  assert.ok(decode.resources.every(x=>x.score===0));
+  assert.equal(r.tokens.filter(t=>t.phase==='first-token').length,2);
+});
+
+test('C9 joint Colibri compression before staggered decode consumes shared CPU once',()=>{
+  const c=colibriConfig({conc:2,host:20,prompt:1,context:3,kvKB:1e6,output:1,attn:30,
+    layers:1,experts:1,active:1,pinned:0,resident:0,dcache:0,mem:memoryPolicy({
+      policy:'swap',soft:.4,compress:.5,swap:.9,compressionRatio:2,compressionEnabled:true,
+      osReservedGB:0,minHeadroomGB:0,kvTouchFraction:0})});
+  const specs=[{id:'a',arrivalMs:0},{id:'b',arrivalMs:1}];
+  const r=simulator.runSimulationConfig(c,{},specs);
+  const expected=(3.8+8-10)*2/25*1000;
+  assert.ok(Math.abs(r.initialCompressionCpuMs-expected)<1e-9);
+  const prefill=2*simulator.simulateColibri({...c,conc:1}).prefillBreakdown.computeMs;
+  console.log('C9 CPU',expected,r.initialCompressionCpuMs,r.serving.resources.compute.phases.prefill.busyMs-prefill);
+  assert.ok(Math.abs(r.serving.resources.compute.phases.prefill.busyMs-prefill-expected)<1e-9);
+});
+
+test('C8 page promotions never evict same-layer DRAM sources before lookup',()=>{
+  const c=colibriConfig({layers:1,experts:4,active:4,esize:10,dcache:.021,page:.021,odirect:false,
+    pinned:0,prompt:0,output:1,pf:false});
+  const ordered=simulator.simulateColibri({...c,dcache:.042}).cacheState.d[0];
+  const r=simulator.simulateColibri(c,{cacheState:{p:[ordered.slice(0,2)],d:[ordered.slice(2)]}});
+  assert.equal(r.tokens[0].hit,1);
+  assert.equal(r.tokens[0].demandRequests,0);
+});
+
+test('C7 AFM pending swap blocks at the hard limit without any new reclaim',()=>{
+  const c=afmConfig({host:100,commonGB:65.2,context:25,output:12,kvKB:1e6,ssdBW:.1,
+    mem:memoryPolicy({osReservedGB:0,minHeadroomGB:0,policy:'swap',soft:.7,compress:.75,
+      swap:.8,hard:.95,swapEnabled:true,swapCapacityGB:14,kvTouchFraction:0})});
+  const r=simulator.simulateAFM(c);
+  assert.equal(r.tokens.length,12);
+  assert.ok(r.tokens.some(t=>t.memory.swapOutGB===0 && t.tpot>1000));
+  assert.ok(r.tokens.every(t=>t.memory.physicalUsedGB<=95+1e-9));
 });

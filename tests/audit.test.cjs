@@ -105,7 +105,8 @@ test('Qwen4 ideal weight packing, sparse PLE traffic and hybrid cache across pre
     close(d.kvCapacityGB,(4096*20480+1024*2560+stateBytes)/1e9);
     close(d.bytesGB,3.8*bits/8+(2048*20480+1024*2560+4096)/1e9);
     close(p.kvCapacityGB,(128*20480+32*2560+stateBytes)/1e9);
-    close(p.bytesGB,3.8*bits/8+(128*20480+32*2560+128*4096)/1e9);
+    const promptB=35-(35-3.8)/(1-8/256)*(1-8/256)**128;
+    close(p.bytesGB,promptB*bits/8+(128*20480+32*2560+128*4096)/1e9);
     assert.ok(p.tps>0 && d.tps>0);
     close(api.calcPrefill(model,undefined,2).kvCapacityGB,2*p.kvCapacityGB);
   }
@@ -266,5 +267,62 @@ test('Roofline shows device bandwidth on compute and memory, and returns nominal
       assert.equal(share().get('memory'),'ram-'+id);
       assert.equal(doc.querySelector('#metric-bw').textContent,'53.76');
     }
+  }
+});
+
+test('C2 Lab handoff separates logical active weights, resident PLE and prior KV',()=>{
+  const X=require('../experiments.js'), {simulateMoE}=require('../model.js');
+  for(const model of ['qwen','ink']){
+    const v={...Lab.defaults,model,mode:'e2e',prompt:model==='ink'?128:4096,output:128,
+      cacheMode:model==='ink'?'turn':'warm',depth:8192,memory:model==='ink'?1024:128};
+    const r=Lab.diagnose(v),cfg=X.batch(v,r),b=simulateMoE(cfg);
+    console.log('C2',model,b.activeB,b.weightGB,b.decodeKVReadGB,r.decode.kvReadGB,b.resident);
+    close(b.activeB,r.m.activeB);
+    close(b.resident,r.total);
+    close(b.weightGB,r.decode.weightGB);
+    close(b.decodeKVReadGB,r.decode.kvReadGB);
+    assert.equal(cfg.priorContext,r.start);
+    const ui=require('./dom-helper.cjs').boot('?'+new URLSearchParams({...cfg,fromLab:'model='+model}));
+    assert.equal(ui.el('activeB').textContent,b.activeB.toFixed(3)+' B');
+    assert.equal(ui.el('decodeTPS').textContent,b.decodeTPS.toFixed(2));
+  }
+});
+
+test('C3 manual hit rate cannot read more than spilled experts in one step',()=>{
+  const base={...Lab.defaults,mode:'e2e',prompt:512,output:128,hitPct:0,batch:16};
+  const [full,edge]=[27.9236,27.9216].map(memory=>Lab.diagnose({...base,memory}));
+  console.log('C3',full.decode.tps,edge.decode.tps,edge.spill,edge.decode.ioGB);
+  assert.ok(edge.spill>0 && edge.decode.tps>full.decode.tps*.95);
+  for(let batch=1;batch<=64;batch++){
+    const r=Lab.diagnose({...base,batch},false);
+    for(const hitPct of [0,1,50,99,100])for(const spill of [1e-8,.001]){
+      const a=Lab.diagnose({...base,batch,hitPct,memory:r.total-r.table-spill},false);
+      const read=a.decode.events.find(e=>e.kind==='expert-demand-read')?.gb||0;
+      assert.ok(read<=a.spill+1e-9 && Math.abs(a.spill-spill)<1e-9);
+    }
+  }
+});
+
+test('C4 full SSD service tracks sensitivity even during DMA overlap',()=>{
+  const v={...Lab.defaults,mode:'e2e',memory:24,ssdBW:6,lat:0,overlap:100,prefetch:100,prompt:4096};
+  const r=Lab.diagnose(v),f=Lab.flow(v,r,'decode');
+  console.log('C4',f.dominant,f.ssd.share,f.dram.share,r.decode.exposedSec);
+  assert.equal(require('../experiments.js').sensitivity(v)[0].key,'ssdBW');
+  assert.equal(f.dominant,'ssd');
+  close(f.ssd.share,1);
+  assert.ok(f.ssd.time>f.dram.time && f.ssd.time<2*f.dram.time);
+  const fast={...v,ssdBW:60},hidden=Lab.flow(fast,Lab.diagnose(fast),'decode');
+  assert.notEqual(hidden.ssd.level,'idle');
+  close(hidden.ssd.exposedSec,0);
+});
+
+test('C6 single-request prompt union is independent of batch coupling',()=>{
+  for(const bits of [16,4]){
+    const rows=['independent','same','disjoint'].map(routing=>{
+      const {api}=roofline('?batch=1&promptTokens=4096&memory=ufs5&compute=halo&precision=fp16&bwEff=100&computeEff=100&bits='+bits+'&routing='+routing);
+      return JSON.parse(JSON.stringify([api.calc(api.MODELS[0]),api.calcPrefill(api.MODELS[0])]));
+    });
+    console.log('C6',bits,rows.map(row=>[row[1].bytesGB,row[1].tps]));
+    for(const row of rows.slice(1))assert.deepEqual(row,rows[0]);
   }
 });

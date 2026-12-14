@@ -15,7 +15,7 @@ function locate(peak, bw, oi, achieved, bytes, budget) {
 
 const Lab = (() => {
   const profile=typeof module==='undefined'?IoProfile:require('./io-profile.js');
-  const math = typeof module === 'undefined' ? { calculateKV, expertUnion } : require('./model.js');
+  const math = typeof module === 'undefined' ? { labKVGeometry, expertUnion } : require('./model.js');
   const Storage =
     typeof module === 'undefined' ? StorageResource : require('./serving/core.js').StorageResource;
   // Parameter counts in billions. Total includes routed bank, excludes auxiliary tables.
@@ -195,42 +195,12 @@ const Lab = (() => {
       length: prior + (connected ? v.prompt + v.output - 1 : Math.max(v.prompt, v.output)),
     };
   }
-  // Compile allocation, sparse reads and writes separately. Window eviction
-  // caps storage but does not eliminate writes for later tokens.
-  function geometry(v) {
-    const unit = (layers, heads, dim) =>
-      math.calculateKV({
-        kvMode: 'geometry',
-        kvLayers: layers,
-        kvHeads: heads,
-        kvDim: dim,
-        kvFormat: v.kvFormat,
-      }).effectiveKB / 1e6;
-    if (v.model === 'custom') {
-      const perToken = v.kvKB * ({fp16:1,int8:0.5,int4:0.25})[v.kvFormat] / 1e6;
-      return {size:n=>n*perToken,read:n=>n*perToken,write:(_,n)=>n*perToken};
-    }
-    const [global, local, index, cap] = {
-      qwen: [unit(10, 2, 256), 0, unit(10, 1, 64), 2048],
-      ink: [unit(11, 8, 128), unit(55, 16, 128), 0, Infinity],
-      glm: [unit(78, 1, 288), unit(28, 1, 288), 0, 2048],
-      // One MSA2 vector holds both K and V.
-      m4: [unit(68, 1, 128), 0, unit(68, 1, 64), 2048],
-      mini: [unit(60, 4, 128), 0, 0, Infinity],
-    }[v.model];
-    const size = (n) => global * n + local * Math.min(512, n) + index * Math.ceil(n / 4);
-    const read = (n) => global * Math.min(cap, n) + local * Math.min(512, n) + index * Math.ceil(n / 4);
-    const write = (n, count) =>
-      (global + local) * count + index * (Math.ceil((n + count) / 4) - Math.ceil(n / 4));
-    return { size, read, write };
-  }
-
   function prepare(v) {
     validate(v);
     v=hw.effective(v);
     const points=profile.decode(v.curve);
     const req = request(v),
-      geo = geometry(v);
+      geo = math.labKVGeometry(v);
     const m = modelFor(v),
       q = v.model === 'qwen',
       batch = v.batch;
@@ -297,7 +267,7 @@ const Lab = (() => {
       // One cache hit cannot avoid more bytes than the selected set or resident cache.
       // Expose a locality sensitivity override only for decode, preserving full-residency behavior.
       const missed = !prefill && v.hitPct >= 0 && spill > 1e-10
-        ? Math.max(demand-cache, demand*(1-v.hitPct/100), 0)
+        ? Math.min(spill, Math.max(demand-cache, demand*(1-v.hitPct/100), 0))
         : spill * fetching / m.experts;
       if (refresh && missed > 1e-10)
         reserve(missed*repeat, 'expert-demand-read', Math.ceil(m.layers*m.experts*missed/bank*repeat - 1e-10));
@@ -427,7 +397,10 @@ const Lab = (() => {
     }
     const f = {
       seconds,
-      ssd: resource(p.exposedSec + (load ? r.startupSec : 0), p.ioGB + (load ? r.startupGB : 0)),
+      ssd: {
+        ...resource(p.ioMs / 1000 + (load ? r.startupSec : 0), p.ioGB + (load ? r.startupGB : 0)),
+        exposedSec: p.exposedSec + (load ? r.startupSec : 0),
+      },
       dram: resource(p.traffic / v.bw, p.traffic),
       compute: resource(p.work / (1000 * v.peak)),
     };

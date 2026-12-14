@@ -196,21 +196,25 @@ const Experiments = (() => {
     });
     return {...r,itl:gaps.stats(),stallCount:count};
   }
-  // IFP keeps the full PLE in DRAM. Reserve old KV as capacity only, since
-  // the separate teaching model evaluates the new prompt and its decode.
+  // PLE consumes capacity. Packed bytes and logical parameter counts are independent.
   function batch(v,r) {
     v=hw.effective(v);
     const kvPerStep=r.kv/r.length;
-    const buffersGB=v.workspace+kvPerStep*r.start;
-    const kv=kvPerStep*(r.fresh+v.output-1);
-    const available=v.memory-r.trunk-r.table-buffersGB-kv;
+    const buffersGB=v.workspace+r.table;
+    const kv=kvPerStep*(r.start+r.fresh+v.output-1);
+    const available=v.memory-r.trunk-buffersGB-kv;
+    const bankB=r.table ? (r.m.total-r.m.activeB)/(1-r.m.active/r.m.experts) : r.bank*8/v.bits;
+    const sharedB=r.table ? r.m.total-bankB : r.trunk*8/v.bits;
+    const kvKB=kvPerStep*1e6/v.batch*({fp16:1,int8:2,int4:4})[v.kvFormat];
     const cacheGB=Math.max(r.bank/r.m.experts/r.m.layers,Math.min(r.bank,available));
     const residentPct=Math.min(100,100*cacheGB/r.bank);
     const hit=residentPct>=100-1e-9?100:(v.hitPct<0?residentPct:v.hitPct);
     return {batch:v.batch,prompt:r.fresh,layers:r.m.layers,experts:r.m.experts,active:r.m.active,
-      expertM:r.bank*8000/(v.bits*r.m.layers*r.m.experts),sharedB:(r.trunk+r.table)*8/v.bits,
+      expertM:bankB*1000/(r.m.layers*r.m.experts),sharedB,
+      expertPacking:r.bank*8/(v.bits*bankB),sharedPacking:sharedB?r.trunk*8/(v.bits*sharedB):1,
+      priorContext:r.start,labModel:v.model,labReferenceKB:kvKB,
       bits:v.bits,decodeTops:v.peak,prefillTops:v.peak,dramBW:v.bw,dramUse:100,dramGB:v.memory,
-      ufs:v.ssdBW,cacheGB,buffersGB,kvKB:kvPerStep*1e6/v.batch*({fp16:1,int8:2,int4:4})[v.kvFormat],
+      ufs:v.ssdBW,cacheGB,buffersGB,kvKB,
       kvFormat:v.kvFormat,sharing:v.sharing,window:v.model==='custom'?v.repick:1,
       hit,initialHit:v.cacheMode==='cold'?0:hit,startup:0,
       predictorMs:v.model==='custom'?v.predictor*0.002/v.peak:0,output:v.output};
