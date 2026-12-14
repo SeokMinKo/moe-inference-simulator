@@ -46,8 +46,8 @@
   <div style="margin-top:15px"><label class="label" for="context">Decode existing context / request</label><select class="select" id="context"><option value="4096">4K tokens</option><option value="32768">32K tokens</option><option value="131072">128K tokens</option><option value="262144">256K tokens</option></select></div>
  <div class="control-divider"></div>
  <div class="control-title"><h2><span class="stepno">04</span> Efficiency assumptions</h2></div>
- <div class="control-slider"><div class="label-row"><label for="bw-eff">실효 대역폭 사용률</label><output class="value" id="bw-eff-out">70%</output></div><input class="slide" id="bw-eff" type="range" min="10" max="100" step="5" value="70"></div>
- <div class="control-slider" style="margin-top:14px"><div class="label-row"><label for="compute-eff">Peak compute 활용률</label><output class="value" id="compute-eff-out">35%</output></div><input class="slide" id="compute-eff" type="range" min="5" max="100" step="5" value="35"></div>
+ <div class="control-slider"><div class="label-row"><label for="bw-eff">실효 대역폭 사용률</label><output class="value" id="bw-eff-out">70%</output></div><input class="slide" id="bw-eff" type="range" min="10" max="100" step="1" value="70"></div>
+ <div class="control-slider" style="margin-top:14px"><div class="label-row"><label for="compute-eff">Peak compute 활용률</label><output class="value" id="compute-eff-out">35%</output></div><input class="slide" id="compute-eff" type="range" min="5" max="100" step="1" value="35"></div>
  <details class="advanced"><summary>고급 설정 · 실제 HW 값으로 덮어쓰기</summary><div class="advanced-body">
  <div class="advanced-row"><label class="label" for="bw-override">Memory bandwidth (GB/s)</label><input class="input" id="bw-override" type="number" min="0.1" step="any" aria-label="memory bandwidth override"></div>
  <div class="advanced-row"><label class="label" for="cap-override">Memory/storage capacity (GB)</label><input class="input" id="cap-override" type="number" min="1" step="any"></div>

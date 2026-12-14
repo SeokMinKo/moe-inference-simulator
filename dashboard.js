@@ -6,7 +6,7 @@
   const { defaults, models, systems, limits } = Lab;
   const home = { ...defaults, mode: 'e2e', prompt: 4096, depth: 0 };
   const {MEM,COMPUTE}=Hardware;
-  const tierOptions=ids=>Object.fromEntries(ids.map(id=>[id,MEM[id].name+' · '+MEM[id].bw+' GB/s']));
+  const tierOptions=ids=>Object.fromEntries(ids.map(id=>[id,MEM[id].name+' · '+MEM[id].bw]));
   const options = {
     mode: { e2e: 'End-to-End', benchmark: 'Benchmark · PP / TG' },
     scaleMetric: { tps: 'Decode · tok/s', tpot: 'TPOT · ms' },
@@ -55,8 +55,8 @@
         mode: 'Mode',
         model: 'Model',
         system: 'System',
-        ram: 'Memory · DRAM / HBM',
-        offload: 'Storage · Offload',
+        ram: 'Memory · DRAM / HBM · GB/s',
+        offload: 'Storage · Offload · GB/s',
         engine: 'Inference engine',
         bits: 'Weights',
         kvFormat: 'KV cache',
@@ -116,6 +116,11 @@
   function describeHardware(v){
     const c=COMPUTE[v.system],m=MEM[v.ram],s=MEM[v.offload],eff=Hardware.effective(v);
     const manual=v.system==='jalapeno'&&!Number.isFinite(v.peak);
+    // Keep nominal options in the list, but show the actual bandwidth after manual edits.
+    for(const [id,tier,rate] of [['ram',m,v.bw],['offload',s,v.ssdBW]]){
+      for(const opt of by(id).options)opt.textContent=options[id][opt.value];
+      if(tier&&rate!==tier.bw)by(id).selectedOptions[0].textContent=tier.name+' · '+num(rate,3)+'*';
+    }
     by('peak').parentNode.firstChild.textContent='Peak · '+Hardware.unit(v);
     by('hw-note').textContent=manual?'Jalapeño · Peak 입력 필요':
       `${num(v.memory)} GB · 실효 ${num(eff.bw,3)} GB/s · ${num(eff.peak,3)} ${Hardware.unit(v)}`;
@@ -125,6 +130,7 @@
       m?m.note:'메모리는 현재 설정값을 사용합니다.',
       m&&(m.capacity!==v.memory||m.bw!==v.bw)?'메모리 설정을 직접 변경했습니다.':'',
       s?s.note:'',
+      (m&&v.bw!==m.bw||s&&v.ssdBW!==s.bw)?'* 대역폭을 직접 조정했습니다.':'',
       '오프로딩 상한 '+num(v.ssdBW,3)+' GB/s. 저장장치 용량은 DRAM에 포함하지 않습니다.',
       '가상 조합입니다. Hardware에서 효율을, Storage & routing에서 지연과 QD를 조정하세요.'
     ].filter(Boolean).join(' ');
@@ -1004,6 +1010,7 @@
   try{if(params.has('plan'))readRecipe(JSON.parse(params.get('plan')));}catch{notify('잘못된 탐색 설정을 제외했습니다.');}
   const series={repick:'1, 2, 4, 8, 16, 32, 64, 128',hitPct:'0, 25, 50, 75, 90, 95, 99, 100',overlap:'0, 25, 50, 75, 100',prefetch:'0, 25, 50, 75, 100',memory:spec.values,ssdBW:'0.5, 1, 2, 3, 4, 5, 6, 8, 10, 16, 32',peak:'5, 10, 20, 40, 60, 80, 100, 150',
     bw:'64, 85, 128, 192, 256, 512, 800',qd:'1, 2, 4, 8, 16, 32, 64',lat:'0, 10, 20, 40, 80, 100, 200',batch:'1, 2, 4, 8, 16, 32, 64'};
+  const axisLabel=(v,k)=>k==='peak'?'Compute · '+Hardware.unit(v):X.axes[k];
   function design(v){
     const goal=spec.mode==='goal';
     const field=(key,label,type='text')=>`<label>${label}<input id="plan-${key}" type="${type}" value="${escape(spec[key])}" ${type==='number'?'min="0.00001" step="any"':''}></label>`;
@@ -1012,7 +1019,7 @@
       `<form id="search-grid"><div class="grid-fields">${goal?
         field('speed','요청당 Decode 하한 · tok/s','number')+field('first','첫 토큰 상한 · 초','number')+
         field('memory','DRAM 후보 · GB')+field('ssdBW',X.device(v)+' 후보 · GB/s')+field('peak','연산 후보 · '+Hardware.unit(v)):
-        `<label>변경할 항목<select id="plan-axis">${Object.entries(X.axes).map(([k,label])=>`<option value="${k}" ${k===spec.axis?'selected':''}>${label}</option>`).join('')}</select></label>`+field('values','비교할 값')}
+        `<label>변경할 항목<select id="plan-axis">${Object.keys(X.axes).map(k=>`<option value="${k}" ${k===spec.axis?'selected':''}>${axisLabel(v,k)}</option>`).join('')}</select></label>`+field('values','비교할 값')}
       </div><div class="tools"><button class="action" type="submit">${goal?'조합 찾기':'Sweep 실행'}</button>
         <small>쉼표로 구분 · 목록당 64개, 최대 2,048조합</small></div></form>`)+
       `<section class="panel" id="results" aria-live="polite"><p class="desc">현재 ${escape(X.title(v))} · ${v.bits}-bit · Batch ${v.batch} · ${num(v.prompt)} / ${num(v.output)} tokens. 결과에서 원하는 조합을 적용하거나 저장하세요.</p></section>`;
@@ -1053,13 +1060,13 @@
         const fastest=rows.reduce((a,b)=>(a.per||0)>=(b.per||0)?a:b);
         const first=rows.find(p=>p.per>=max*0.95);
         const intro=goal?(best?`후보 내 추천 · DRAM ${best.v.memory} GB · ${X.device(v)} ${best.v.ssdBW} GB/s · ${best.v.peak} ${Hardware.unit(v)}`:'목표를 만족하는 후보가 없습니다.'):
-          first?`비교 범위 최고 속도의 95%에 도달하는 첫 지점 · ${X.axes[spec.axis]} ${first.v[spec.axis]}`:'Decode 가능한 후보가 없습니다.';
+          first?`비교 범위 최고 속도의 95%에 도달하는 첫 지점 · ${axisLabel(v,spec.axis)} ${first.v[spec.axis]}`:'Decode 가능한 후보가 없습니다.';
         const summary=best?`요청당 ${num(best.per)} tok/s · 첫 토큰 ${secs(best.ttft)} · ${count} / ${rows.length}개 충족. 전체 후보를 CSV에 포함합니다.`:
           fastest.per?`최고 ${num(fastest.per)} tok/s · 이때 첫 토큰 ${secs(fastest.ttft)} · ${rows.length}개 계산`:'메모리, 출력 길이와 후보 목록을 확인하세요.';
         const recommended=best?rows.findIndex(x=>x.pass):-1;
         const apply=recommended<0?'':`<button class="action" data-result="${recommended}">추천 조합 적용</button>`;
         out.innerHTML=`<div class="row"><h2>${intro}</h2><div class="tools">${apply}<button id="export-plan">CSV 내보내기</button></div></div>`+info(summary)+
-          table([...(goal?['GB','GB/s',Hardware.unit(v)]:[X.axes[spec.axis]]),'요청당 tok/s','TTFT','E2E','MB/step','병목','적용'],
+          table([...(goal?['GB','GB/s',Hardware.unit(v)]:[axisLabel(v,spec.axis)]),'요청당 tok/s','TTFT','E2E','MB/step','병목','적용'],
             picks.slice(0,64).map(p=>{
               const i=rows.indexOf(p);
               return tr([...(goal?[p.v.memory,p.v.ssdBW,p.v.peak]:[p.v[spec.axis]]),

@@ -1346,6 +1346,7 @@ main .tools{flex-wrap:wrap}
 }
 
 #controls .hw-info summary {
+  text-wrap:balance;
   line-height:1.55;
   font-size:12px;
   letter-spacing:0;
