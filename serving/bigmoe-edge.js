@@ -29,11 +29,12 @@ function bigMoeSerialToken(config, index, cache) {
   const alignedProjectionMiB = bigMoeAlignedProjectionMiB(config);
   let requestedReadMiB = 0;
   let alignedReadMiB = 0;
-  let projectionJobs = 0;
+  let commandWaves = 0;
   let cacheHits = 0;
   let cacheMisses = 0;
 
   for (let layer = 0; layer < config.model.layers; layer++) {
+    let projectionJobs = 0;
     for (const expert of bigMoeRoutedExperts(config, layer)) {
       const hit = cache ? cache.access(`${layer}:${expert}`, projectionMiB) : false;
       if (hit) {
@@ -45,10 +46,11 @@ function bigMoeSerialToken(config, index, cache) {
         projectionJobs += config.model.expertProjectionMiB.length;
       }
     }
+    commandWaves += Math.ceil(projectionJobs / config.runtime.ioThreads);
   }
   const expertVisits = config.model.layers * config.model.active;
   const storageBandwidthMs = bigMoeMiBToGB(alignedReadMiB) / config.ssdBW * 1000;
-  const storageCommandMs = Math.ceil(projectionJobs / config.runtime.ioThreads) * config.lat / 1000;
+  const storageCommandMs = commandWaves * config.lat / 1000;
   const threadScale = Math.pow(
     config.runtime.referenceThreads / config.runtime.threads,
     config.runtime.threadScalingExponent
@@ -104,10 +106,11 @@ function simulateBigMoeEdge(config) {
   }
 
   const cacheGB = config.runtime.cacheMode === 'fixed' ? bigMoeMiBToGB(config.runtime.cacheMiB) : 0;
-  const kvTokens = Math.max(config.context, config.prompt + config.output);
+  const kvTokens = config.context + config.prompt + config.output;
   const kvGB = config.model.kvKB * kvTokens / 1e6;
   const requiredGB = config.model.denseResidentGB + config.model.sharedExpertGB + cacheGB + kvGB +
-    config.mem.backgroundGB + config.mem.osReservedGB + config.mem.minHeadroomGB;
+    config.mem.backgroundGB + config.mem.osReservedGB;
+  const availableGB = Math.max(0, Math.min(config.host * config.mem.hard, config.host - config.mem.minHeadroomGB));
   if (!Number.isFinite(requiredGB)) {
     return { error: 'BigMoEEdge memory arithmetic produced a non-finite value.', errorCode: 'NUMERIC_OVERFLOW', mode: 'bigmoe-edge', tokens: [] };
   }
@@ -122,15 +125,15 @@ function simulateBigMoeEdge(config) {
     pressureState: 'Normal',
     dramStallMs: 0
   };
-  if (requiredGB > config.host) {
+  if (requiredGB > availableGB) {
     return {
-      error: `Host OOM: ${requiredGB.toFixed(3)} GB required, ${config.host.toFixed(3)} GB available.`,
+      error: `Host OOM: ${requiredGB.toFixed(3)} GB required, ${availableGB.toFixed(3)} GB available.`,
       errorCode: 'HOST_OOM',
       mode: 'bigmoe-edge',
       c: config,
       tokens: [],
       requiredHostGB: requiredGB,
-      oom: { requiredGB, availableGB: config.host }
+      oom: { requiredGB, availableGB }
     };
   }
 
@@ -213,7 +216,7 @@ function simulateBigMoeEdge(config) {
     storageByKind: { 'expert-demand-read': decodeStorageGB },
     ssdBusy: storageServiceMs,
     ssdQueue: 0,
-    observed: storageServiceMs > 0 ? decodeStorageGB / (storageServiceMs / 1000) : 0,
+    observed: totalDecodeMs > 0 ? decodeStorageGB / (totalDecodeMs / 1000) : 0,
     state: {
       peakPhysicalGB: requiredGB,
       minFreeGB: config.host - requiredGB,

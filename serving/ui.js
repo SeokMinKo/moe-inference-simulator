@@ -270,7 +270,7 @@ function guidedRankBottlenecks(insight, config = null) {
 }
 
 function guidedSweepValues(descriptor, baseline) {
-  if (descriptor?.type !== 'number' || !Number.isFinite(baseline)) return autoSweepValues(descriptor, baseline);
+  if (descriptor?.type !== 'number' || !Number.isFinite(baseline) || baseline === 0) return autoSweepValues(descriptor, baseline);
   const ratios = [0.25, 0.5, 1, 2, 4];
   const values = ratios.map(ratio => clamp(baseline * ratio, descriptor.min, descriptor.max)).map(value => descriptor.integer ? Math.round(value) : Number(value.toPrecision(12)));
   return [...new Set(values)].sort((a, b) => a - b);

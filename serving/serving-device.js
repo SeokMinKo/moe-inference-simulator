@@ -23,10 +23,10 @@ function deviceServingTokenWork(token, profile) {
   const cpuExpertMs = Math.max(0, breakdown.cpuExpertMs || 0);
   const gpuExpertMs = Math.max(0, breakdown.gpuExpertMs || 0);
   const exposedComputeMs = Math.max(0, breakdown.exposedComputeMs ?? token.computeOnlyMs ?? token.computeMs ?? token.tpot ?? 0);
-  const exposedExpertMs = profile && typeof combineColibriDevicePhases === 'function'
+  const exposedExpertMs = breakdown.exposedExpertMs ?? (profile && typeof combineColibriDevicePhases === 'function'
     ? combineColibriDevicePhases(cpuExpertMs, gpuExpertMs, profile.execution, profile.overlapEfficiency)
-    : cpuExpertMs + gpuExpertMs;
-  const runtimeMs = Math.max(0, exposedComputeMs - attentionMs - exposedExpertMs);
+    : cpuExpertMs + gpuExpertMs);
+  const runtimeMs = breakdown.runtimeMs ?? Math.max(0, exposedComputeMs - attentionMs - exposedExpertMs);
   const attentionDevice = breakdown.attentionDevice || profile?.attentionDevice || 'gpu';
   const cpuComputeMs = cpuExpertMs + (attentionDevice === 'cpu' ? attentionMs + runtimeMs : 0);
   const gpuComputeMs = gpuExpertMs + (attentionDevice === 'gpu' ? attentionMs + runtimeMs : 0);
@@ -83,6 +83,17 @@ function deviceServingPrefillWork(trace, config, profile) {
   };
 }
 
+function deviceServingBatchExperts(work, profile) {
+  if (profile.execution === 'sequential' || profile.overlapEfficiency === 0) {
+    const cost = w => w.cpuExpertMs + w.gpuExpertMs;
+    return work.reduce((a, b) => cost(a) >= cost(b) ? a : b);
+  }
+  return {
+    cpuExpertMs: Math.max(...work.map(w => w.cpuExpertMs)),
+    gpuExpertMs: Math.max(...work.map(w => w.gpuExpertMs))
+  };
+}
+
 function deviceServingReserveExperts(resources, work, arrivalMs, phase, profile) {
   const cpuMs = Math.max(0, work.cpuExpertMs || 0);
   const gpuMs = Math.max(0, work.gpuExpertMs || 0);
@@ -104,7 +115,7 @@ function deviceServingReserveExperts(resources, work, arrivalMs, phase, profile)
   const minor = minorResource.reserveMs(minorMs, minorArrival, phase);
   return {
     end: Math.max(dominant.end, minor.end),
-    wait: overlapEfficiency > 0 ? Math.max(dominant.wait, minor.wait) : dominant.wait + minor.wait
+    wait: dominant.wait + minor.wait
   };
 }
 
@@ -229,16 +240,16 @@ function simulateDeviceServing(config, requestSpecs, options = {}, aggregate = n
       const maxPatch = Math.max(...batch.map(item => item.work.patchMs));
       const maxAttention = Math.max(...batch.map(item => item.work.attentionMs));
       const maxRuntime = Math.max(...batch.map(item => item.work.runtimeMs));
-      const maxCpuExpert = Math.max(...batch.map(item => item.work.cpuExpertMs));
-      const maxGpuExpert = Math.max(...batch.map(item => item.work.gpuExpertMs));
+      // A sequential batch follows one longest route, not two incompatible maxima.
+      const experts = deviceServingBatchExperts(batch.map(item => item.work), profile);
       const phases = new Set(batch.map(item => item.phase));
       const phase = phases.size === 1 ? batch[0].phase : 'mixed';
       const patch = resources.patch.reserveMs(maxPatch * batchFactor, memoryCpuReady, phase);
       const batchWork = {
         attentionMs: maxAttention * batchFactor,
         runtimeMs: maxRuntime * batchFactor,
-        cpuExpertMs: maxCpuExpert * batchFactor,
-        gpuExpertMs: maxGpuExpert * batchFactor,
+        cpuExpertMs: experts.cpuExpertMs * batchFactor,
+        gpuExpertMs: experts.gpuExpertMs * batchFactor,
         attentionDevice: profile.attentionDevice
       };
       const compute = deviceServingReserveCompute(resources, batchWork, patch.end, phase, profile);

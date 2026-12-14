@@ -35,8 +35,9 @@ function compactReplayResultForUI(result) {
   const compactState = result.state
     ? Object.fromEntries(Object.entries(result.state).filter(([, value]) => !(value instanceof Map) && !(value instanceof Set) && !Array.isArray(value)))
     : result.state;
+  const { cacheState, ...display } = result;
   return {
-    ...result,
+    ...display,
     state: compactState,
     ...(result.serving?.requests ? {
       serving: {
@@ -77,7 +78,7 @@ function assertScenarioReplayBudget(config, sweep) {
   }
 }
 
-function createScenarioArtifact(config, result, sweepExecution = null) {
+function createScenarioArtifact(config, result, sweepExecution = null, onCanonical = null) {
   const canonicalConfig = sweepClone(result?.c || config);
   const validation = canonicalConfig?.mode === 'bigmoe-edge'
     ? validateBigMoeEdgeConfig(canonicalConfig)
@@ -88,6 +89,7 @@ function createScenarioArtifact(config, result, sweepExecution = null) {
   const canonicalResult = result?.serving ? result : runSimulationConfig(sweepClone(canonicalConfig));
   if (canonicalResult.oom || canonicalResult.state?.oom) throw new Error('OOM scenario results cannot be exported as completed-population artifacts.');
   if (canonicalResult.error) throw new Error(`Canonical scenario simulation failed: ${canonicalResult.error}`);
+  onCanonical?.(canonicalResult);
   const requestShape = canonicalResult.serving
     ? canonicalResult.serving.requests.map(request => ({ id: request.id, arrivalMs: request.arrivalMs, output: request.output }))
     : defaultServingRequests(canonicalConfig);
@@ -428,6 +430,19 @@ function updateComparison(candidate) {
 }
 
 function downloadScenario() {
+  try {
+    exportCurrentScenario();
+  } catch (error) {
+    console.error('scenario.export.failed', { mode: lastResult?.mode, reason: error.message });
+    const warning = $('warn');
+    if (warning) {
+      warning.hidden = false;
+      warning.textContent = '시나리오 내보내기 실패 · ' + error.message;
+    }
+  }
+}
+
+function exportCurrentScenario() {
   if (!lastResult || lastResult.error) return;
   const config = lastResult.c || ($('mode').value === 'afm3'
     ? readAFM()

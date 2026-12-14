@@ -50,6 +50,8 @@ const IoProfile=(()=>{
   const d=p=>Math.log2(bytes/p.bytes)**2+Math.log2(qd/p.qd)**2;
   return points.reduce((a,b)=>d(a)<=d(b)?a:b);
  }
- return {drives,paths,decode,parse,closest};
+ // Limit nearest-neighbour reuse to two octaves on each measured axis.
+ const inRange=(p,bytes,qd)=>Math.max(Math.abs(Math.log2(bytes/p.bytes)),Math.abs(Math.log2(qd/p.qd)))<=2;
+ return {drives,paths,decode,parse,closest,inRange};
 })();
 if(typeof module!=='undefined')module.exports=IoProfile;

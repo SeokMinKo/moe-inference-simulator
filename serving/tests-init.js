@@ -191,7 +191,10 @@ initializeGuidedUI();
 function importLabScenario(search) {
   const params = new URLSearchParams(search);
   if (!params.has('layers')) return;
-  const fields = ['layers','experts','active','esize','resident','host','dramBW','ssdBW',
+  const arch = params.get('arch') ?? 'unified';
+  const presetId = params.get('servingId');
+  const preset = Object.hasOwn(GUIDED_HW_PRESETS, presetId) ? GUIDED_HW_PRESETS[presetId] : null;
+  const fields = ['layers','experts','active','esize','resident',...(arch === 'discrete' ? ['vram'] : ['host','dramBW']),'ssdBW',
     'lat','qd','prompt','output','context','kv'];
   const values = Object.fromEntries(fields.map(key=>[key, Number(params.get(key))]));
   if (params.has('conc')) fields.push('conc');
@@ -199,12 +202,13 @@ function importLabScenario(search) {
   const conc = Number(params.get('conc') ?? 1);
   const reserve = Number(params.get('reserve') ?? 2);
   const cold = params.get('cold') !== '0';
-  const incoming = {...values,arch:'unified',conc,pinned:0,page:0,backgroundGB:0,osReservedGB:reserve,
+  const incoming = {...values,arch,conc,pinned:0,page:0,backgroundGB:0,osReservedGB:reserve,
     minHeadroomGB:0,minDCache:0,placement:'auto',vcache:0};
   const current = readColibri();
   const proposed = {...current, ...incoming, kvKB:values.kv, cold,
     mem:{...current.mem,backgroundGB:0,osReservedGB:reserve,minHeadroomGB:0}};
-  if (fields.some(k=>!params.get(k)?.trim() || params.getAll(k).length!==1) ||
+  if (['arch','servingId'].some(k=>params.getAll(k).length>1) || (presetId && preset?.values.arch !== arch) ||
+      fields.some(k=>!params.get(k)?.trim() || params.getAll(k).length!==1) ||
       !validateSimulationConfig(proposed).valid) {
     $('warn').hidden = false;
     $('warn').textContent = 'Inference Lab 설정이 유효하지 않아 기본 설정을 유지합니다.';
@@ -214,10 +218,13 @@ function importLabScenario(search) {
   for (const [key, value] of Object.entries(incoming)) {
     $(key).value = String(value);
   }
-  markGuidedHardwareCustom();
+  if (preset && Object.entries(preset.values).every(([key,value])=>incoming[key]===value)) {
+    $('hardwarePreset').value = presetId;
+    renderGuidedHardwarePresetSummary(preset);
+  } else markGuidedHardwareCustom();
   markModelPresetCustom();
   syncPlacement();
-  const msg = 'Inference Lab · 통합 ' + values.host + ' GB · 동시 ' + conc + '건 · 입력 ' + values.prompt + ' / 출력 ' + values.output +
+  const msg = 'Inference Lab · 통합 ' + (arch === 'discrete' ? '외장 GPU VRAM ' + values.vram : values.host) + ' GB · 동시 ' + conc + '건 · 입력 ' + values.prompt + ' / 출력 ' + values.output +
     ' · 기존 KV ' + values.context + ' · ' + (cold ? 'Cold' : 'Warm') +
     ' | Colibri는 PLE 상주, 평균 KV, 독립 요청과 별도 연산·캐시 정책을 사용합니다. 고정 배치 결과와 직접 비교할 수 없습니다.';
   $('presetSummary').textContent = msg;

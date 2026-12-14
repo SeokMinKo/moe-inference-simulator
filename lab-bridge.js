@@ -18,7 +18,7 @@
  root.innerHTML=`<div class="lb-head"><h2>SSD Serving · 동일 조건 분석</h2><span>통합 모델 · 고정 배치 · 추정</span></div>
    <div class="lb-fields">
    <label>메모리 GB<input type="number" id="lb-memory" min="1" max="4096" step="any"></label>
-   <label>저장장치 GB/s<input type="number" id="lb-ssdBW" min=".05" max="1000" step="any"></label>
+   <label>저장장치 GB/s<input type="number" id="lb-ssdBW" min=".05" max="3072" step="any"></label>
    ${custom?'<label>Repick · tok<input type="number" id="lb-repick" min="1" max="65536"></label><label>Predictor · M<input type="number" id="lb-predictor" min="0" max="100000" step="any"></label>':''}
    <button id="lb-run">동일 조건 재계산</button><a id="lb-apply">통합 화면에 적용</a></div>
    <p id="lb-status" role="status">조건 확인 중…</p><div id="lb-output"></div>

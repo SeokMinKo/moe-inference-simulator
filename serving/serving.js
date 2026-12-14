@@ -314,6 +314,7 @@ function liveServingMemory(c) {
   const tokens = [], prefillStorageEvents = [];
   const nonSwap = events => events.filter(e => e.kind !== 'swap-in-read' && e.kind !== 'swap-out-write');
   let expertGB = 0, pageGB = 0, deviceCacheGB = 0;
+  let expertHighWaterGB = 0, pageHighWaterGB = 0;
   let initialSwapServiceMs = 0, initialCompressionCpuMs = 0;
   const hostKV = () => state.kvUncompressedGB + state.kvCompressedOriginalGB +
     state.kvSwapRawOriginalGB + state.kvSwapCompressedOriginalGB;
@@ -352,8 +353,11 @@ function liveServingMemory(c) {
     request.hostGB = (request.hostGB || 0) + growth - deviceGrowth;
     if (!afm) {
       const m = token?.memory || request.trace.initialMemory;
-      expertGB = Math.max(expertGB, m.expertCacheGB);
-      pageGB = Math.max(pageGB, m.pageCacheGB);
+      // Each private trace describes the same cache. Admit only newly observed bytes.
+      expertGB += Math.max(0, m.expertCacheGB - expertHighWaterGB);
+      pageGB += Math.max(0, m.pageCacheGB - pageHighWaterGB);
+      expertHighWaterGB = Math.max(expertHighWaterGB, m.expertCacheGB);
+      pageHighWaterGB = Math.max(pageHighWaterGB, m.pageCacheGB);
       deviceCacheGB = Math.max(deviceCacheGB, m.deviceUsedGB - m.deviceKVGB);
     }
     const demand = dynamic().physicalGB;
@@ -394,7 +398,7 @@ function liveServingMemory(c) {
       state.totalDramStallMs += dramStallMs;
       Object.assign(token, { phase, requestId: request.id, memory: { ...token.memory, ...memory, dramTrafficGB, dramStallMs },
         computeMs: token.computeOnlyMs + (token.patchMs || 0) + memoryCpuMs,
-        tpot: baseMs + dramStallMs, memoryCpuMs, storageEvents, storageServiceMs, storageQueueMs,
+        tpot: baseMs + memoryCpuMs + dramStallMs, memoryCpuMs, storageEvents, storageServiceMs, storageQueueMs,
         swapQueueMs, swapServiceMs, swapInGB: memory.swapInGB, swapOutGB: memory.swapOutGB });
       tokens.push(token);
     } else {

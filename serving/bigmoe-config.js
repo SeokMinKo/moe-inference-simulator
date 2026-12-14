@@ -90,7 +90,8 @@ function validateBigMoeEdgeConfig(config) {
 
   oneOf('mode', ['bigmoe-edge']);
   number('prompt', { min: 0, max: 1_000_000, integer: true });
-  number('output', { min: 1, max: 100_000, integer: true });
+  const outputLimit = typeof SIMULATION_LIMITS === 'undefined' ? 1024 : SIMULATION_LIMITS.output.max;
+  number('output', { min: 1, max: outputLimit, integer: true });
   number('context', { min: 1, max: 10_000_000, integer: true });
   number('seed', { min: 0, integer: true });
   number('host', { min: Number.MIN_VALUE, max: 1_000_000 });

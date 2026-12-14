@@ -4,7 +4,7 @@ const {test}=require('node:test');
 const fs=require('node:fs'), vm=require('node:vm');
 const {parseHTML}=require('linkedom');
 
-function dashboard(query=''){
+function dashboard(query='',origin='https://example.org/'){
   const {document,HTMLSelectElement,HTMLInputElement}=parseHTML(fs.readFileSync('index.html','utf8'));
   // Linkedom lacks native select setters, input validation and layout observers.
   Object.defineProperties(HTMLSelectElement.prototype,{
@@ -12,10 +12,10 @@ function dashboard(query=''){
     selectedOptions:{configurable:true,get(){return [...this.options].filter(o=>o.value===this.value);}}
   });
   Object.defineProperty(HTMLInputElement.prototype,'validity',{configurable:true,get:()=>({valid:true})});
-  const location=new URL('https://example.org/'+query);
+  const location=new URL(origin+query);
   const scope=vm.createContext({
     document,location,URL,URLSearchParams,NodeFilter:{SHOW_TEXT:4},console,
-    history:{replaceState(_state,_title,url){location.search=url;}},
+    history:{replaceState(_state,_title,url){assert.notEqual(location.protocol,'file:');location.search=url;}},
     matchMedia:()=>({matches:false,addEventListener(){}}),
     IntersectionObserver:class{observe(){}},localStorage:{getItem:()=>null},
     window:{scrollTo(){}},setTimeout,clearTimeout
@@ -30,6 +30,15 @@ function dashboard(query=''){
   }
   return {document,location,by,input};
 }
+
+test('M9 invalid pressure recovers and offline design editing does not replace history',()=>{
+  const d=dashboard('?pressure=garbage');
+  assert.equal(d.location.searchParams.get('pressure'),'total');
+  assert.equal(d.by('error').hidden,true);
+  const file=dashboard('?view=design','file:///index.html');
+  file.by('search-grid').oninput({target:file.by('plan-speed')});
+  assert.match(file.by('results').textContent,/다시 실행/);
+});
 
 test('Lab binds the catalog to Silicon, URL, manual entry and imported experiments',async()=>{
   const {document,location,by,input}=dashboard();

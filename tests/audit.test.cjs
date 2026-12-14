@@ -55,7 +55,7 @@ test('B4 current override does not alter the identical baseline preset or mask p
 });
 
 test('B5 unsupported shared parameters retain valid controls',()=>{
-  const {state}=roofline('?batch=1.2&context=111&peakOverride=bad&capOverride=-1');
+  const {state}=roofline('?batch=1.2&context=0&peakOverride=bad&capOverride=-1');
   assert.equal(state.batch,8);
   assert.equal(state.context,4096);
   assert.equal(state.peakOverride,null);

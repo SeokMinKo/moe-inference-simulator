@@ -115,7 +115,7 @@ const Lab = (() => {
     shockPct:2, shockMs:12, seed:42, watts:0, curve:"",
   };
   const limits = {
-    watts:[0,1000000],bwEff:[10,100],computeEff:[5,100],
+    watts:[0,1000000],...hw.labRanges,
     batch: [1, 64],
     prompt: [1, 1000000],
     depth: [0, 1000000],
@@ -126,12 +126,9 @@ const Lab = (() => {
     totalB:[0.001,10000], sharedB:[0,9999], layers:[1,500], experts:[2,4096], topK:[1,4095],
     predictor:[0,100000], repick:[1,65536], kvKB:[0.001,1000000],
     readKB:[0,1048576], randomBW:[0,1000], hitPct:[-1,100], overlap:[0,100],
-    prefetch:[0,100], pleLocal:[0,100], shockPct:[0,100], shockMs:[0,1000000], seed:[1,2147483647],
-    ssdBW: [0.05, 3072],
+    prefetch:[0,100], pleLocal:[0,100], shockPct:[0,100], shockMs:[0,1000000], seed:[1,2147483646],
     lat: [0, 100000],
     qd: [1, 4096],
-    memory: [1, 4096],
-    bw: [1, 100000],
     peak: [hw.PEAK_MIN, hw.PEAK_MAX],
     workspace: [0, 4096],
   };
@@ -256,13 +253,15 @@ const Lab = (() => {
         requests += n;
         waves += Math.ceil(n/v.qd);
         const outstanding=Math.min(n,v.qd);
-        const row=points&&profile.closest(points,gb*1e9/n,outstanding);
+        const nearest=points&&profile.closest(points,gb*1e9/n,outstanding);
+        const extrapolated=!!nearest&&!profile.inRange(nearest,gb*1e9/n,outstanding);
+        const row=extrapolated?null:nearest;
         const link=Math.min(v.randomBW||v.ssdBW,v.ssdBW,v.bw);
         storage.c.ssdBW=row?Math.min(link,row.bw):link;
         // Measured throughput already includes completion latency.
         storage.c.lat=row?0:v.lat;
         const ev=storage.reserveGB(gb,0,kind,n);
-        Object.assign(ev,{requests:n,qd:outstanding,bytes:gb*1e9/n,measurement:row});
+        Object.assign(ev,{requests:n,qd:outstanding,bytes:gb*1e9/n,measurement:row,extrapolated:extrapolated?nearest:null});
       }
       // One cache hit cannot avoid more bytes than the selected set or resident cache.
       // Expose a locality sensitivity override only for decode, preserving full-residency behavior.
@@ -277,17 +276,21 @@ const Lab = (() => {
       }
       const compute = work / (1000 * v.peak);
       const baseTime=kvGB=>Math.max(compute,(weightTraffic+kvGB)/v.bw);
+      const exposed = kvGB => {
+        const io=storage.busy/1000;
+        return io-Math.min(baseTime(kvGB),io)*(v.overlap/100)*(v.prefetch/100);
+      };
       const duration = (kvGB) => {
-        const base=baseTime(kvGB), io = storage.busy / 1000;
-        // Effective overlap can only hide concurrent service, never exceed either roof.
-        return base + io - Math.min(base,io) * (v.overlap/100) * (v.prefetch/100);
+        const overlapped=baseTime(kvGB)+exposed(kvGB);
+        // SSD reads also write the destination DRAM, even under full DMA overlap.
+        return Math.max(overlapped,(weightTraffic+kvGB+storage.gb)/v.bw);
       };
       return {
         tokens,
         union,
         work,
         weightTraffic,
-        duration,baseTime,
+        duration,exposed,
         requests, waves,
         ioGB: storage.gb,
         ioMs: storage.busy,
@@ -415,7 +418,7 @@ const Lab = (() => {
     const width = connected ? Math.min(fresh, Math.floor(v.budget / batch)) : fresh;
     const chunks = Math.ceil(fresh / width);
     const whole = path(Math.min(fresh, width) * batch, true);
-    let preBase=0,preRead=0,preKV = 0,
+    let preExposed=0,preRead=0,preKV = 0,
       preSeconds = 0;
     const pre = {
       tokens: fresh * batch,
@@ -436,8 +439,10 @@ const Lab = (() => {
       for (const k of ['work', 'weightTraffic', 'ioGB', 'ioMs','requests','waves']) pre[k] += count * part[k];
       for (const ev of part.events) {
         const entry = pre.events.find((e) => e.kind === ev.kind);
-        if (entry) entry.gb += count * ev.gb;
-        else pre.events.push({ kind: ev.kind, gb: count * ev.gb });
+        if (entry) {
+          entry.gb += count * ev.gb;
+          entry.extrapolated ||= ev.extrapolated;
+        } else pre.events.push({ kind: ev.kind, gb: count * ev.gb, extrapolated:ev.extrapolated });
       }
     }
     for (let pos = 0; pos < fresh; pos += width) {
@@ -447,11 +452,11 @@ const Lab = (() => {
       const kvGB = batch * (geo.read(at) + geo.write(at, n));
       preRead+=batch*geo.read(at);
       preKV += kvGB;
-      preBase+=segment.baseTime(kvGB);
+      preExposed+=segment.exposed(kvGB);
       preSeconds += segment.duration(kvGB);
     }
     const prefill = { ...summarize(pre, preKV, preSeconds), kvReadGB:preRead,kvWriteGB:Math.max(0,preKV-preRead),weightGB:pre.weightTraffic,chunks };
-    prefill.exposedSec=Math.max(0,Math.min(prefill.ioMs/1000,preSeconds-preBase));
+    prefill.exposedSec=Math.max(0,Math.min(prefill.ioMs/1000,preExposed));
     // Aggregate exact step times, including changes of regime inside the request.
     const refresh = path(batch, false);
     const reuse = allocation.windowed ? path(batch,false,0,false) : refresh;
@@ -463,7 +468,7 @@ const Lab = (() => {
       dec.events = refresh.events.map(e=>({...e,gb:e.gb*ratio,service:e.service*ratio,end:e.end*ratio}));
     }
     const gaps = intervals(true);
-    let decBase=0,decRead=0,kvSum = 0,
+    let decExposed=0,decRead=0,kvSum = 0,
       decodeTime = 0;
     // TG starts at its own depth. Nonlinear windows, strided writes and
     // compute/BW transitions must be evaluated before averaging.
@@ -475,7 +480,7 @@ const Lab = (() => {
       decRead += read;
       kvSum += bytes;
       const part=allocation.windowed && j%v.repick ? reuse : refresh;
-      decBase+=part.baseTime(bytes);
+      decExposed+=part.exposed(bytes);
       const dt = part.duration(bytes);
       if (connected && trace) gaps.add(dt);
       decodeTime += dt;
@@ -497,7 +502,7 @@ const Lab = (() => {
         };
     decode.kvReadGB=steps?decRead/steps:0;
     decode.kvWriteGB=steps?Math.max(0,(kvSum-decRead)/steps):0;
-    decode.exposedSec=steps?Math.max(0,Math.min(decode.ioMs/1000,(decodeTime-decBase)/steps)):0;
+    decode.exposedSec=steps?Math.max(0,Math.min(decode.ioMs/1000,decExposed/steps)):0;
     decode.burst={mb:refresh.ioGB*1000,ms:refresh.ioMs,requests:refresh.requests,events:refresh.events};
     decode.weightGB=steps?dec.weightTraffic:0;
     const timed = connected && allocation.feasible;

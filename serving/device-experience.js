@@ -5,13 +5,12 @@ const DEVICE_EXPERIENCE_SCHEMA = 'device-experience/v1';
 function deviceNumber(id, fallback) {
   const element = typeof document === 'object' ? document.getElementById(id) : null;
   if (!element) return fallback;
-  const value = Number(element.value);
-  return Number.isFinite(value) ? value : fallback;
+  return String(element.value).trim() === '' ? NaN : Number(element.value);
 }
 
 function deviceInteger(id, fallback) {
   const value = deviceNumber(id, fallback);
-  return Number.isSafeInteger(value) ? value : fallback;
+  return Number.isSafeInteger(value) ? value : NaN;
 }
 
 function deviceValue(id, fallback) {
@@ -120,9 +119,9 @@ function deviceInstallModelExtensions() {
       const add = (path, message) => errors.push({ path, code: 'OUT_OF_RANGE', message });
       const dequantMode = q.dequantMode === undefined ? 'fused' : q.dequantMode;
       if (!['fused', 'separate'].includes(dequantMode)) add('quantization.dequantMode', 'quantization.dequantMode must be fused or separate.');
-      if (dequantMode === 'separate') {
-        if (!Number.isFinite(q.cpuDequantBW) || q.cpuDequantBW <= 0) add('quantization.cpuDequantBW', 'quantization.cpuDequantBW must be positive.');
-        if (!Number.isFinite(q.gpuDequantBW) || q.gpuDequantBW <= 0) add('quantization.gpuDequantBW', 'quantization.gpuDequantBW must be positive.');
+      for (const key of ['cpuDequantBW', 'gpuDequantBW']) {
+        if (!Number.isFinite(q[key]) || q[key] < 0.001 || q[key] > 1e6)
+          add('quantization.' + key, key + ' must be between 0.001 and 1000000 GB/s.');
       }
       return { valid: errors.length === 0, errors };
     };
@@ -280,7 +279,7 @@ function deviceInstallRenderExtensions() {
     const originalRenderAdvisor = renderBottleneckAdvisor;
     renderBottleneckAdvisor = function renderDeviceAdvisor(insight) {
       originalRenderAdvisor(insight);
-      const result = globalThis.lastResult;
+      const result = typeof lastResult === 'undefined' ? null : lastResult;
       const serving = result?.serving;
       if (!serving?.resources?.cpuCompute && !serving?.resources?.gpuCompute) return;
       const cpu = serving.resources.cpuCompute || {};

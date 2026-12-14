@@ -214,6 +214,20 @@ const url = process.env.LAB_URL || 'http://127.0.0.1:8844/';
       );
       assert.ok(!result.error, result.error);
       assert.equal(result.config.layers, 40);
+      // Exercise both the common Lab worker and the separately imported Colibri fields.
+      for (const [search,expected] of [
+        ['system=halo&offload=hbf3',{ssdBW:'3072',arch:'unified'}],
+        ['system=rtx5090&ssdBW=10&randomBW=1',{arch:'discrete',vram:'32',ssdBW:'1',hardwarePreset:'nvidia-rtx-5090-32'}]
+      ]) {
+        await page.goto(url+'?mode=e2e&view=storage&output=9&'+search);
+        await page.click('#handoff');
+        await page.waitForSelector('#lb-output .lb-metrics');
+        assert.equal(await page.getAttribute('#lb-ssdBW','max'),'3072');
+        await page.click('#lb-alt');
+        assert.equal(await page.getAttribute('#lb-alt','aria-expanded'),'true');
+        for (const [id,value] of Object.entries(expected)) assert.equal(await page.inputValue('#'+id),value);
+        if (expected.arch==='discrete') assert.notEqual(await page.inputValue('#dramBW'),'1792');
+      }
       await page.goto(url + 'serving/index.html?layers=16');
       assert.equal(await page.inputValue('#layers'), '75');
       // The initial result card used to intercept clicks on all four menu actions.
@@ -289,7 +303,8 @@ const url = process.env.LAB_URL || 'http://127.0.0.1:8844/';
       await page.waitForFunction(() => document.querySelector('#curve').value !== '');
       assert.equal(JSON.parse(await page.inputValue('#curve'))[0].p99,45);
       await page.click('nav [data-view="storage"]');
-      assert.match(await page.innerText('main'), /128 KiB \/ QD 16/);
+      assert.match(await page.innerText('main'), /128 KiB \/ QD 16.*외삽 제외/);
+      assert.match(await page.textContent('#fio-state'), /설정 지연 적용/);
       await fits();
       await page.goto(url + '?mode=e2e&system=edge&view=design');
       for (const [k, v] of Object.entries({speed:'20',first:'1.5',memory:'24,32',ssdBW:'4,5,6'})) {

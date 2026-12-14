@@ -140,18 +140,23 @@ function colibriPrefillComputeForRun(c, profile) {
   return { computeMs: c.prompt * perTokenMs / Math.max(EPS, c.prefillSpeedup || 4.5), perTokenMs, cpuActive: 0, gpuActive: c.active, layer: null };
 }
 
-function causalPrefetchCandidates(c, previousRoute, R) {
+function causalPrefetchCandidates(c, previousRoute, R, eligible = () => true) {
   const max = Math.min(c.experts, Math.floor(c.budget / (c.esize * 1.03)));
   if (!c.pf || max <= 0 || c.prefetchPolicy === 'none') return [];
   const policy = c.prefetchPolicy || 'previous-token';
-  const source = policy === 'popularity'
-    ? Array.from({ length: Math.min(c.active, c.experts) }, (_, index) => index)
-    : previousRoute;
+  if (policy === 'popularity') {
+    const ranked = [];
+    for (let e = 0; e < c.experts && ranked.length < Math.min(c.active, max); e++) {
+      if (eligible(e)) ranked.push(e);
+    }
+    return ranked;
+  }
+  const source = previousRoute;
   if (!source || !source.length) return [];
 
   const candidates = [];
   for (const expert of source) {
-    if (policy === 'popularity' || R() < c.recall) candidates.push(expert);
+    if (R() < c.recall) candidates.push(expert);
   }
   const target = Math.min(max, c.experts, Math.ceil(candidates.length / c.precision));
   while (candidates.length < target) {
@@ -256,7 +261,9 @@ function simulateColibriPrefill(c, V, D, P, pin, unitGB, rawUnitGB, profile = co
   const kvAttentionGB = initialKvGB * c.mem.kvTouchFraction + prompt * kvPerTokenGB;
   const kvTransferGB = c.arch === 'discrete' && profile.attentionDevice === 'gpu'
     ? kvAttentionGB * hostKvFraction : 0;
-  const transferGB = expertTransferGB + kvTransferGB;
+  // Resident weights stay in host memory. GPU attention streams them once per pass.
+  const residentTransferGB = c.arch === 'discrete' && profile.attentionDevice === 'gpu' ? c.resident : 0;
+  const transferGB = expertTransferGB + kvTransferGB + residentTransferGB;
   const transferMs = c.arch === 'discrete'
     ? transferGB / Math.max(EPS, Math.min(c.pcieBW, c.dramBW)) * 1000 : 0;
   let dramTrafficGB;
@@ -267,7 +274,7 @@ function simulateColibriPrefill(c, V, D, P, pin, unitGB, rawUnitGB, profile = co
     const cpuExpertGB = cpuEntries * rawUnitGB;
     const cpuResidentGB = profile.attentionDevice === 'cpu' ? c.resident : 0;
     const hostKvGB = profile.attentionDevice === 'cpu' ? kvAttentionGB : kvAttentionGB * hostKvFraction;
-    dramTrafficGB = storageGB + expertTransferGB + cpuExpertGB + cpuResidentGB + hostKvGB;
+    dramTrafficGB = storageGB + expertTransferGB + residentTransferGB + cpuExpertGB + cpuResidentGB + hostKvGB;
   }
   const dramMs = dramTrafficGB / Math.max(EPS, c.dramBW) * 1000;
 
@@ -428,6 +435,7 @@ function simulateColibri(input = readColibri(), options = {}) {
     let tokenSSDGB = 0, tokenDemandGB = 0, tokenPrefetchGB = 0, tokenPcieGB = 0, tokenComputeMs = 0, tokenStorageRequests = 0, tokenDemandRequests = 0, tokenPrefetchRequests = 0, hits = 0, tokenSwapInGB = 0;
     let tokenCompressionTrafficGB = 0, tokenCompressionCpuMs = 0, tokenPressureCompressionCpuMs = 0;
     let tokenStorageServiceMs = 0, tokenStorageQueueMs = 0, tokenSwapServiceMs = 0, tokenSwapQueueMs = 0;
+    let tokenRuntimeMs = 0, tokenExposedExpertMs = 0;
     let tokenLayerDramTrafficGB = 0, tokenLayerDramStallMs = 0, tokenCpuActive = 0, tokenGpuActive = 0, tokenCpuExpertMs = 0, tokenGpuExpertMs = 0;
 
     completePendingSwapOuts(state, now);
@@ -477,6 +485,7 @@ function simulateColibri(input = readColibri(), options = {}) {
       flush(start);
       const misses = [], promotions = [], consumed = new Set();
       const gpuHostSources = [];
+      let swapIns = 0;
       let readyAt = start;
       const split = colibriRouteSplitForRun(routes[l], l, profile, c.seed);
       tokenCpuActive += split.cpuActive;
@@ -501,12 +510,7 @@ function simulateColibri(input = readColibri(), options = {}) {
           promotions.push(e);
           if (ready.delete(k)) tot.pfUseful++;
         } else if (state.swappedExperts.has(k)) {
-          const sj = storage.reserveGB(unitGB, start, 'swap-in-read', 1, 1);
-          tokenStorageServiceMs += sj.service;
-          tokenStorageQueueMs += sj.wait;
-          tokenSwapServiceMs += sj.service;
-          tokenSwapQueueMs += sj.wait;
-          readyAt = Math.max(readyAt, sj.end);
+          swapIns++;
           state.swappedExperts.delete(k);
           state.swapExpertGB = Math.max(0, state.swapExpertGB - unitGB);
           state.swapStoredGB = Math.max(0, state.swapStoredGB - unitGB);
@@ -528,6 +532,14 @@ function simulateColibri(input = readColibri(), options = {}) {
         }
       }
 
+      if (swapIns) {
+        const sj = storage.reserveGB(swapIns * unitGB, start, 'swap-in-read', swapIns, 1);
+        tokenStorageServiceMs += sj.service;
+        tokenStorageQueueMs += sj.wait;
+        tokenSwapServiceMs += sj.service;
+        tokenSwapQueueMs += sj.wait;
+        readyAt = Math.max(readyAt, sj.end);
+      }
       const demandGB = misses.length * unitGB;
       const dj = storage.reserveGB(demandGB, start, 'expert-demand-read', Math.max(1, misses.length), 1);
       tokenStorageServiceMs += dj.service;
@@ -539,7 +551,8 @@ function simulateColibri(input = readColibri(), options = {}) {
       tokenSSDGB += dj.gb;
       tokenDemandGB += dj.gb;
 
-      const hostGB = gpuHostSources.length * unitGB;
+      const hostGB = gpuHostSources.length * unitGB +
+        (c.arch === 'discrete' && profile.attentionDevice === 'gpu' ? c.resident / c.layers : 0);
       const hostKvGB = c.arch === 'discrete' && profile.attentionDevice === 'gpu'
         ? tokenKvTouchGB / c.layers : 0;
       const lj = link.reserveGB(hostGB + hostKvGB, readyAt);
@@ -548,8 +561,7 @@ function simulateColibri(input = readColibri(), options = {}) {
 
       let layerPrefetchGB = 0;
       if (c.pf && l + 1 < c.layers) {
-        const candidates = causalPrefetchCandidates(c, previousRoutes[l + 1], prefetchRng);
-        const filtered = candidates.filter(e => {
+        const eligible = e => {
           const gpuExpert = colibriExpertDeviceForRun(profile, l + 1, e, c.seed) === 'gpu';
           return e >= pin &&
             (!gpuExpert || !V[l + 1].has(e)) &&
@@ -557,7 +569,9 @@ function simulateColibri(input = readColibri(), options = {}) {
             (c.odirect || !P[l + 1].has(e)) &&
             !pending.has(key(l + 1, e)) &&
             !state.swappedExperts.has(key(l + 1, e));
-        });
+        };
+        const candidates = causalPrefetchCandidates(c, previousRoutes[l + 1], prefetchRng, eligible);
+        const filtered = candidates.filter(eligible);
         layerPrefetchGB = filtered.length * unitGB;
         const pj = storage.reserveGB(layerPrefetchGB, start, 'expert-prefetch-read', Math.max(1, filtered.length), 1);
         tokenStorageServiceMs += pj.service;
@@ -573,6 +587,8 @@ function simulateColibri(input = readColibri(), options = {}) {
 
       const layerCompute = colibriLayerComputeForRun(c, profile, split.cpuActive, split.gpuActive, false);
       tokenComputeMs += layerCompute.totalMs;
+      tokenRuntimeMs += layerCompute.runtimeMs;
+      tokenExposedExpertMs += layerCompute.exposedExpertMs;
       tokenCpuExpertMs += layerCompute.cpuExpertMs;
       tokenGpuExpertMs += layerCompute.gpuExpertMs;
       const overlap = (layerCompute.attentionMs + layerCompute.runtimeMs + layerCompute.exposedExpertMs * 0.55) * 0.58;
@@ -717,6 +733,8 @@ function simulateColibri(input = readColibri(), options = {}) {
         gpuActiveExperts: tokenGpuActive,
         cpuExpertMs: tokenCpuExpertMs,
         gpuExpertMs: tokenGpuExpertMs,
+        runtimeMs: tokenRuntimeMs,
+        exposedExpertMs: tokenExposedExpertMs,
         exposedComputeMs: tokenComputeMs,
         attentionMs: profile.mode === 'legacy' ? c.attn : profile.effectiveAttentionMs
       },

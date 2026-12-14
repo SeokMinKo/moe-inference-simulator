@@ -295,7 +295,7 @@ const MEM = {
 
   const ramIDs=Object.keys(MEM).filter(k=>MEM[k].family==='dram');
   const flashIDs=Object.keys(MEM).filter(k=>MEM[k].family!=='dram');
-  const mobile=id=>id==='edge'||id==='qualcomm80'||COMPUTE[id]?.group===phone||COMPUTE[id]?.group?.endsWith('NPU');
+  const mobile=id=>id==='edge'||COMPUTE[id]?.group===phone;
   // Only the two legacy, hypothetical systems have explicit model assumptions.
   function rate(p){return p.peak??p.modelPeak;}
   function precisionFor(system,key){
@@ -382,6 +382,7 @@ const MEM = {
       ...(MEM[memory].bw===v.bw?{}:{bwOverride:v.bw}),
       ...(rate(precisionFor(compute,precision))===v.peak||!(v.peak>0)?{}:{peakOverride:v.peak})};
   }
+  const labRanges={memory:[1,4096],bw:[1,100000],ssdBW:[.05,3072],bwEff:[10,100],computeEff:[5,100]};
   function fromRoof(state,original={}){
     if(!Object.hasOwn(COMPUTE,state.compute)||!Object.hasOwn(MEM,state.memory))return null;
     const m=MEM[state.memory],precision=state.precision??COMPUTE[state.compute].defaultPrecision;
@@ -392,15 +393,28 @@ const MEM = {
     const system=legacy?original.system:state.compute;
     const values={system,precision:legacy?COMPUTE[system].defaultPrecision:precision,peak,computeEff:state.computeEff};
     const memory=state.capOverride??m.capacity,bw=state.bwOverride??m.bw;
+    const platform=COMPUTE[system];
     if(m.family==='dram'){
-      const same=original.ram==='auto'&&memory===Number(original.memory)&&bw===Number(original.bw);
+      const same=system===original.system&&original.ram==='auto'&&memory===Number(original.memory)&&bw===Number(original.bw);
       Object.assign(values,{ram:same?'auto':state.memory,memory,bw,bwEff:state.bwEff});
     }else{
-      Object.assign(values,{offload:state.memory,ssdBW:bw*state.bwEff/100,randomBW:0,curve:''});
+      if(system!==original.system&&platform.memory!=null){
+        const ram=platform.ram||'auto';
+        Object.assign(values,{ram:systems[system]?'auto':ram,memory:platform.memory,
+          bw:platform.bw,bwEff:100});
+      }
+      Object.assign(values,{offload:state.memory,ssdBW:bw*(state.bwEff??100)/100,randomBW:0,curve:''});
+    }
+    for(const [key,[lo,hi]] of Object.entries(labRanges)){
+      if(!Object.hasOwn(values,key))continue;
+      const n=values[key]??100;
+      if(!Number.isFinite(n))return null;
+      values[key]=Math.max(lo,Math.min(hi,key.endsWith('Eff')?Math.round(n):n));
+      if(values[key]!==n)console.warn('roofline.labRange',{key,input:n,applied:values[key]});
     }
     return values;
   }
-  return {PEAK_MIN,PEAK_MAX,validPeak,normalizePrecision,formatBandwidth,renderSources,MEM,COMPUTE,systems,names,formats,precisionFor,rate,describe,sourceLink,precisionOptions,ramIDs,flashIDs,mobile,unit,device,configure,restoreInputs,effective,roof,fromRoof};
+  return {labRanges,PEAK_MIN,PEAK_MAX,validPeak,normalizePrecision,formatBandwidth,renderSources,MEM,COMPUTE,systems,names,formats,precisionFor,rate,describe,sourceLink,precisionOptions,ramIDs,flashIDs,mobile,unit,device,configure,restoreInputs,effective,roof,fromRoof};
 })();
 if(typeof module!=='undefined')module.exports=Hardware;
 // END GENERATED HARDWARE
@@ -411,9 +425,9 @@ const MODEL_CATALOG = [
   // Match Inference Lab's FP16 QSA cache and FP32 GDN capacity. The PLE reads one row.
   kvBytes:10*2*2*256*2,kvWindow:2048,indexBytes:10*128*2,stateBytes:30*32*128*128*4,
   lookupGB:2048*2/1e9,color:'#66e5b8',desc:'35B backbone + 20.5B PLE · Active 3.8B · 8/256'},
- {id:'deepseek',short:'DEEPSEEK',name:'DeepSeek V4.1 Flash',mainB:552,extraB:196,activeB:16,expertCount:384,k:6,expertPoolFraction:.95,kvBytes:890,kvWindow:4096,lookupGB:.001,color:'#5ed9ee',desc:'552B backbone + 196B Engram · Decode active 16B'},
- {id:'qwen',short:'QWEN3.8',name:'Qwen3.8 Flash Next',mainB:125,extraB:51,activeB:6,expertCount:512,k:10,expertPoolFraction:.95,kvBytes:24576,kvWindow:2048,lookupGB:.002,color:'#b1a0ff',desc:'125B backbone + 51B n-gram · Active 6B'},
- {id:'glm',hidden:true,short:'GLM',name:'GLM-5.3 Flash',mainB:320,extraB:0,activeB:18,expertCount:288,k:8,expertPoolFraction:.95,kvBytes:32768,kvWindow:4096,lookupGB:0,color:'#f8bc79',desc:'320B backbone · Active 18B'}
+ {id:'deepseek',short:'DEEPSEEK',name:'DeepSeek V4.1 Flash',mainB:552,extraB:196,activeB:16,expertCount:384,k:6,kvBytes:890,kvWindow:4096,lookupGB:.001,color:'#5ed9ee',desc:'552B backbone + 196B Engram · Decode active 16B'},
+ {id:'qwen',short:'QWEN3.8',name:'Qwen3.8 Flash Next',mainB:125,extraB:51,activeB:6,expertCount:512,k:10,kvBytes:24576,kvWindow:2048,lookupGB:.002,color:'#b1a0ff',desc:'125B backbone + 51B n-gram · Active 6B'},
+ {id:'glm',hidden:true,short:'GLM',name:'GLM-5.3 Flash',mainB:320,extraB:0,activeB:18,expertCount:288,k:8,kvBytes:32768,kvWindow:4096,lookupGB:0,color:'#f8bc79',desc:'320B backbone · Active 18B'}
 ];
 const MODELS = MODEL_CATALOG.filter(model=>!model.hidden);
 const DEFAULT = {memory:'lp5x6',baseline:'ufs5',compute:'qualcomm80',precision:'int8',batch:8,bits:4,context:4096,promptTokens:1024,sweepPhase:'decode',bwEff:70,computeEff:35,routing:'independent',bwOverride:null,capOverride:null,peakOverride:null,selected:'qwen4'};
@@ -439,9 +453,7 @@ function uniqueExpertCount(model,batch,tokens=1){
 }
 // Solve shared + bank = main and shared + bank * k/E = active when both are specified.
 function expertPoolB(model){
- return model.expertPoolFraction==null
-   ? (model.mainB-model.activeB)/(1-model.k/model.expertCount)
-   : model.mainB*model.expertPoolFraction;
+ return (model.mainB-model.activeB)/(1-model.k/model.expertCount);
 }
 function cacheGB(model,tokens,batch,phase){
  const rows=phase==='decode'?Math.min(tokens,model.kvWindow):tokens;
@@ -469,7 +481,7 @@ function calc(model,memKey=state.memory,B=state.batch,baseline=false){
  const weightGB=(model.mainB+model.extraB)*bytesPerParam;
  const requiredGB=weightGB*1.08+kvCapacityGB;
  const fits=requiredGB<=m.capacity;
- return {model,m,c,B,tps,perReq:tps/B,memSec,computeSec,stepSec,ai,bytesGB,opG,requiredGB,weightGB,kvCapacityGB,fits,bottleneck:memSec>=computeSec?'MEMORY':'COMPUTE',effectiveBW,effectiveCompute,ridge:effectiveCompute*1000/effectiveBW,sharedB,unionB};
+ return {model,m,c,B,tps,perReq:tps/B,memSec,computeSec,stepSec,ai,bytesGB,opG,requiredGB,weightGB,kvCapacityGB,fits,bottleneck:!Number.isFinite(tps)?null:memSec>=computeSec?'MEMORY':'COMPUTE',effectiveBW,effectiveCompute,ridge:effectiveCompute*1000/effectiveBW,sharedB,unionB};
 }
 // Prefill: a separate phase, with idealized whole-prompt weight reuse (not a measured serving TPS).
 function calcPrefill(model,memKey=state.memory,B=state.batch,baseline=false){
@@ -484,7 +496,7 @@ function calcPrefill(model,memKey=state.memory,B=state.batch,baseline=false){
  const memSec=bytesGB/Math.max(.001,effectiveBW),computeSec=effectiveCompute>0?opG/(effectiveCompute*1000):Infinity;
  const stepSec=Math.max(memSec,computeSec),tps=effectiveCompute>0?N/stepSec:NaN;
  const weightGB=(model.mainB+model.extraB)*bytesPerParam,kvCapacityGB=cacheGB(model,state.promptTokens,B,'capacity'),requiredGB=weightGB*1.08+kvCapacityGB;
- return {model,m,c,B,N,tps,perReq:tps/B,memSec,computeSec,stepSec,ai:opG/bytesGB,bytesGB,opG,requiredGB,weightGB,kvCapacityGB,fits:requiredGB<=m.capacity,bottleneck:memSec>=computeSec?'MEMORY':'COMPUTE',effectiveBW,effectiveCompute,ridge:effectiveCompute*1000/effectiveBW,sharedB,unionB,phase:'prefill'};
+ return {model,m,c,B,N,tps,perReq:tps/B,memSec,computeSec,stepSec,ai:opG/bytesGB,bytesGB,opG,requiredGB,weightGB,kvCapacityGB,fits:requiredGB<=m.capacity,bottleneck:!Number.isFinite(tps)?null:memSec>=computeSec?'MEMORY':'COMPUTE',effectiveBW,effectiveCompute,ridge:effectiveCompute*1000/effectiveBW,sharedB,unionB,phase:'prefill'};
 }
 function el(type,attrs={},html=''){const x=document.createElement(type);Object.entries(attrs).forEach(([k,v])=>x.setAttribute(k,v));x.innerHTML=html;return x;}
 function init(){const grid=$('#mem-grid');['flash','dram','hbf'].forEach((family)=>{const labels={flash:'01 / STORAGE & INTERCONNECT',dram:'02 / DRAM & HBM',hbf:'03 / HIGH BANDWIDTH FLASH'};grid.append(el('div',{class:'memory-group-label'},labels[family]));Object.entries(MEM).filter(([_,m])=>m.family===family&&!m.platform).forEach(([key,m])=>{const b=el('button',{class:'mem-btn','data-mem':key,type:'button'},`<strong>${escapeHTML(m.name)}</strong><small>${fmt(m.bw)} GB/s · ${fmt(m.capacity,0)}GB</small>`);b.addEventListener('click',()=>{state.memory=key;state.bwOverride=null;state.capOverride=null;sync();render()});grid.append(b)})});
@@ -528,7 +540,7 @@ function init(){const grid=$('#mem-grid');['flash','dram','hbf'].forEach((family
  $('#share').addEventListener('click',async()=>{const q=new URLSearchParams();Object.entries(state).filter(([k,v])=>k==='selected'||k==='precision'||k==='memory'||(DEFAULT[k]!==v&&v!==null)).forEach(([k,v])=>q.set(k,String(v)));const link=location.origin+location.pathname+(q.toString()?'?'+q:'');try{await navigator.clipboard.writeText(link);$('#status').textContent='설정 URL을 클립보드에 복사했습니다'}catch(e){prompt('설정 URL',link)}});
  $('#export').addEventListener('click',()=>{let svg=$('#roofline').cloneNode(true);svg.setAttribute('xmlns','http://www.w3.org/2000/svg');svg.setAttribute('width','900');svg.setAttribute('height','340');let data=new XMLSerializer().serializeToString(svg);const url=URL.createObjectURL(new Blob([data],{type:'image/svg+xml;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='roofline-decode-memory-compute.svg';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)});
  const p=new URLSearchParams(location.search);Object.keys(DEFAULT).forEach(k=>{if(!p.has(k))return;let v=p.get(k);if(['batch','bits','context','promptTokens','bwEff','computeEff','bwOverride','capOverride','peakOverride'].includes(k))v=Number(v);if(k==='memory'&&!Object.hasOwn(MEM,v))return;if(k==='baseline'&&!Object.hasOwn(MEM,v))return;if(k==='compute'&&!Object.hasOwn(COMPUTE,v))return;if(k==='selected'&&!MODELS.some(m=>m.id===v))return;if(typeof DEFAULT[k]==='number'&&!Number.isSafeInteger(v))return;
- if(k==='context'&&![4096,32768,131072,262144].includes(v))return;
+ if(['context','promptTokens'].includes(k)&&(v<1||v>1048576))return;
  if(k==='peakOverride'&&(!Number.isFinite(v)||!p.get(k).trim()))return;
  const minimum={bwOverride:0.1,capOverride:1};
  if(Object.hasOwn(minimum,k)&&(!Number.isFinite(v)||v<minimum[k]||v>Number.MAX_SAFE_INTEGER))return;
@@ -539,17 +551,14 @@ function init(){const grid=$('#mem-grid');['flash','dram','hbf'].forEach((family
    if(Object.hasOwn(Hardware.systems,system)&&state.peakOverride===Number(source.get('peak')))state.compute=system;
  }
  state.precision=Hardware.normalizePrecision(state.compute,p.get('precision'));
- if(!p.has('memory')&&p.has('compute')&&COMPUTE[state.compute].servingId&&state.compute!=='qualcomm80'&&!p.has('fromLab'))state.memory=COMPUTE[state.compute].ram;
- state.batch=clamp(state.batch,1,128);state.bwEff=clamp(state.bwEff,10,100);state.computeEff=clamp(state.computeEff,5,100);if(![4,8,16].includes(state.bits))state.bits=4;if(!['independent','same','disjoint'].includes(state.routing))state.routing='independent';if(![128,512,1024,4096,8192].includes(state.promptTokens))state.promptTokens=1024;if(!['decode','prefill'].includes(state.sweepPhase))state.sweepPhase='decode';
+ if(!p.has('memory')&&p.has('compute')&&COMPUTE[state.compute].ram&&state.compute!=='qualcomm80'&&!p.has('fromLab'))state.memory=COMPUTE[state.compute].ram;
+ state.batch=clamp(state.batch,1,128);state.bwEff=clamp(state.bwEff,10,100);state.computeEff=clamp(state.computeEff,5,100);if(![4,8,16].includes(state.bits))state.bits=4;if(!['independent','same','disjoint'].includes(state.routing))state.routing='independent';if(!['decode','prefill'].includes(state.sweepPhase))state.sweepPhase='decode';
+ for(const [id,value] of [['context',state.context],['prompt',state.promptTokens]]){
+   const select=$('#'+id);
+   if(![...select.options].some(o=>Number(o.value)===value))select.append(el('option',{value},value+' tokens'));
+ }
  if(p.has('fromLab')){
    const link=$('#back-lab');link.href='../?'+new URLSearchParams(p.get('fromLab'));link.textContent='Inference Lab · 원래 실험 복원';
-   for(const [k,key] of [['context','context'],['prompt','promptTokens']]){
-     const value=Number(p.get(key));
-     if(Number.isSafeInteger(value)&&value>0&&value<=1048576){
-       state[key]=value;
-       if(![...$('#'+k).options].some(o=>Number(o.value)===value))$('#'+k).add(new Option(value+' tokens',String(value)));
-     }
-   }
    const sourceModel=new URLSearchParams(p.get('fromLab')).get('model');
    $('#lab-import').textContent=' · '+(sourceModel==='qwen'?'Qwen4-35B-A3B · ':'')+'하드웨어와 입력 조건을 적용했습니다. Roofline은 선택한 비트 수로 가중치 용량과 전송량을 추정합니다.';
  }
@@ -670,11 +679,11 @@ function renderRoofPhase(data,phase){
  }
  if(ep===0)draw(svg,'text',{x:W/2,y:170,fill:'#c8dce9','font-size':16,'text-anchor':'middle'},'미공개(수동 입력) · Peak ('+c.unit+')를 입력하세요');
  const legend=$(isPrefill?'#prefill-legend':'#decode-legend');
- legend.innerHTML=data.map(r=>`<button type="button" style="--c:${r.model.color}" class="${state.selected===r.model.id?'active':''}" data-model="${r.model.id}" aria-label="${r.model.name} 선택"><span class="legend-name">● ${escapeHTML(r.model.name)}</span><span class="legend-value">${fmt(r.tps)} tok/s</span><span class="legend-ai">AI ${fmt(r.ai)} OP/B · ${r.bottleneck}-bound</span></button>`).join('');
+ legend.innerHTML=data.map(r=>`<button type="button" style="--c:${r.model.color}" class="${state.selected===r.model.id?'active':''}" data-model="${r.model.id}" aria-label="${r.model.name} 선택"><span class="legend-name">● ${escapeHTML(r.model.name)}</span><span class="legend-value">${fmt(r.tps)} tok/s</span><span class="legend-ai">AI ${fmt(r.ai)} OP/B · ${r.bottleneck?r.bottleneck+'-bound':'Peak 미입력 · 직접 입력하세요'}</span></button>`).join('');
  legend.querySelectorAll('button').forEach(b=>b.addEventListener('click',()=>{state.selected=b.dataset.model;render()}));
 }
 function moveTip(e){const chart=e.currentTarget.closest('.chartwrap'),rect=chart.getBoundingClientRect(),tip=chart.querySelector('.tooltip');const clientX=e.clientX||rect.left+rect.width/2,clientY=e.clientY||rect.top+rect.height/2;tip.style.left=clamp(clientX-rect.left+12,0,Math.max(0,rect.width-220))+'px';tip.style.top=Math.max(0,clientY-rect.top-83)+'px'}
-function showTip(e,r,phase){const chart=e.currentTarget.closest('.chartwrap'),t=chart.querySelector('.tooltip');t.innerHTML=`<strong style="color:${r.model.color}">${r.model.name} · ${phase.toUpperCase()}</strong><br>AI ${fmt(r.ai)} OP/B<br>Throughput ${fmt(r.tps)} input/output tok/s<br>Phase time ${fmt(r.stepSec)}s<br>${r.bottleneck}-bound · ${r.fits?'용량 충족':'용량 초과'}`;t.style.display='block';moveTip(e)}
+function showTip(e,r,phase){const chart=e.currentTarget.closest('.chartwrap'),t=chart.querySelector('.tooltip');t.innerHTML=`<strong style="color:${r.model.color}">${r.model.name} · ${phase.toUpperCase()}</strong><br>AI ${fmt(r.ai)} OP/B<br>Throughput ${fmt(r.tps)} input/output tok/s<br>Phase time ${fmt(r.stepSec)}s<br>${r.bottleneck?r.bottleneck+'-bound':'Peak 미입력 · 직접 입력하세요'} · ${r.fits?'용량 충족':'용량 초과'}`;t.style.display='block';moveTip(e)}
 function hideTip(e){const chart=e.currentTarget.closest('.chartwrap');chart.querySelector('.tooltip').style.display='none'}
 function renderSweep(model){const svg=$('#sweep-chart');svg.replaceChildren();const W=900,H=194,L=52,R=20,T=12,B=30,w=W-L-R,h=H-T-B;const batches=[1,2,4,8,12,16,24,32,48,64,80,96,112,128];const phaseCalc=state.sweepPhase==='prefill'?calcPrefill:calc;const lines=[[state.baseline,'#75889d',true],[state.memory,'#36d6dc',false]].map(([key,color,dash])=>({key,color,dash,points:batches.map(b=>phaseCalc(model,key,b,dash))}));const maxY=Math.max(2,...lines.flatMap(x=>x.points.map(d=>Number.isFinite(d.tps)?d.tps:0)))*1.09;const X=b=>L+(b-1)/127*w,Y=y=>T+h-y/maxY*h;
  for(let i=0;i<5;i++){let v=maxY*i/4,y=Y(v);draw(svg,'line',{x1:L,y1:y,x2:W-R,y2:y,stroke:'#294152','stroke-dasharray':'3 6'});draw(svg,'text',{x:L-7,y:y+4,'text-anchor':'end','font-size':10,fill:'#8ea5b8'},fmt(v))}

@@ -55,8 +55,8 @@ test('GPU anchor prediction uses measured same-device CPU/GPU ratio, not peak FL
     anchorId: 's26-sm8850-gemma4-26b-a4b-cpu-offload',
     targetBackend: 'gpu'
   });
-  assert.equal(result.calibration.evidence, 'same-device-same-model-measured');
-  assert.equal(result.confidence, 'medium');
+  assert.equal(result.calibration.evidence, 'same-device-cross-model-transfer');
+  assert.equal(result.confidence, 'low');
   assert.ok(result.prediction.computeMs < 104);
 });
 

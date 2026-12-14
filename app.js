@@ -36,7 +36,10 @@
    if(c.memory){el('dramGB').value=String(c.memory);el('dramBW').value=String(c.bw);}
   }
   const p=Hardware.precisionFor(system,el('precision').value);
-  for(const k of ['decodeTops','prefillTops'])el(k).value=String(Hardware.rate(p)??'');
+  for(const k of ['decodeTops','prefillTops']){
+   if(system==='custom'&&Hardware.validPeak(Number(el(k).value)))continue;
+   el(k).value=String(Hardware.rate(p)??'');
+  }
   console.debug('batch.hardware',{system,precision:el('precision').value});
   clearSweep('Hardware changed.');sweep.baseline=null;el('sweep-restore').disabled=true;
   hardwareLabels();update();

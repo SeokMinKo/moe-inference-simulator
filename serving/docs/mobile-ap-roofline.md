@@ -58,7 +58,11 @@ TPOT = 1000 / TPS
 Residual = TPOT - Compute - ExposedFlashWait
 ```
 
-S26 Gemma4 26B-A4B:
+S26 Qwen3.6 35B-A3B의 TPOT는 1000 / 8.39 ≈ 119.19 ms이다. 보고된 85 ms와 38 ms의 합은 TPOT보다 약 3.81 ms 크다. 이 차이는 측정 구간의 중첩이나 측정 오차를 포함할 수 있어 원인을 단정할 수 없다. 항등 재생에서는 부호를 유지한 잔차를 더해 실측 8.39 TPS를 복원한다. 잔차는 독립적인 서비스 시간이 아니다.
+
+Gemma4 E4B의 GPU/CPU 비율을 Qwen3.6 또는 Gemma4 26B에 적용하는 경우에는 이종 모델 전이 추정으로 표시한다. 신뢰도는 `low`이며 대상 모델 GPU의 실측값은 없다.
+
+S26 Gemma4 26B-A4B와 S25의 계산 예시는 아래와 같다.
 
 ```text
 TPOT ~= 175.75 ms

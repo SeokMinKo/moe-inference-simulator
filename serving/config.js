@@ -97,6 +97,7 @@ function applyColibriPlacement(input) {
   const capacity = colibriCapacity(input);
   const c = { ...input, esize: capacity.effectiveExpertMB };
   const { expertPoolGB, hostExpertPoolGB, pinnedExpertsPerLayer, anticipatedKvGB } = capacity;
+  if (c.odirect) c.page = 0;
   if (c.placement !== 'auto') {
     c.placement = 'manual';
     c.placementInfo = {

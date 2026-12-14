@@ -174,7 +174,8 @@ function normalizeSweepRelations(config, changedPaths) {
 
 function autoSweepValues(descriptor, baselineValue) {
   if (descriptor.type !== 'number' || !Number.isFinite(baselineValue)) return [...(descriptor.values || [])];
-  const values = [0.5, 0.75, 1, 1.5, 2].map(ratio => clamp(baselineValue * ratio, descriptor.min, descriptor.max)).map(value => descriptor.integer ? Math.round(value) : Number(value.toPrecision(12)));
+  const samples = baselineValue === 0 ? [0, 1, 2, 4, 8] : [0.5, 0.75, 1, 1.5, 2].map(ratio => baselineValue * ratio);
+  const values = samples.map(value => clamp(value, descriptor.min, descriptor.max)).map(value => descriptor.integer ? Math.round(value) : Number(value.toPrecision(12)));
   return [...new Set(values)].sort((a, b) => a - b);
 }
 

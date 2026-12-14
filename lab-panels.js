@@ -14,12 +14,15 @@ function insightPanels({num,table,tr,panel,info,escape,pct}) {
     table(['변경 항목','기존 → 변경','요청당 tok/s','개선율','TTFT · s'],options.map(o=>tr([
       o.key==='ssdBW'?X.device(v)+' · GB/s':fieldName(o.key,v),num(v[o.key])+' → '+num(o.value,3),
       num(o.per),(o.gain>0?'+':'')+num(o.gain,2)+'%',num(o.first,3)])).join(''))+
-    info('기준 '+num(phys.tps/v.batch)+' tok/s · 연산과 DRAM은 겹칠 수 있습니다. 저장장치는 스텝에 추가된 대기 시간으로 병목을 판정합니다. 상한에서는 변경 폭이 작아질 수 있습니다.'));
+    info('기준 '+num(phys.tps/v.batch)+' tok/s · 연산과 DRAM은 겹칠 수 있습니다. 연산·DRAM·저장장치의 전체 서비스 시간을 비교해 병목을 판정합니다. 노출된 대기는 중첩 후 남는 시간을 보여 주는 보조 지표입니다. 상한에서는 변경 폭이 작아질 수 있습니다.'+
+      (v.randomBW?' 저장장치 속도를 바꾸면 랜덤 읽기 상한도 같은 비율로 변경됩니다.':'')+
+      (v.curve?' fio 측정 범위 안에서는 측정 대역폭이 상한으로 적용됩니다.':'')));
  }
  function burst(v,r){
    const b=X.bursts(v,r); if(!b)return '';
    const sizes=b.events.map(e=>tr([e.kind==='ple-read'?'PLE':'Expert',num(e.requests),num(e.bytes/1000,3),num(e.qd),num(Math.min(v.randomBW||v.ssdBW,v.ssdBW,Hardware.effective(v).bw,e.measurement?.bw??Infinity),4),
-     e.measurement?num(e.measurement.bytes/1024,2)+' KiB / QD '+e.measurement.qd:'가정값',
+     e.measurement?num(e.measurement.bytes/1024,2)+' KiB / QD '+e.measurement.qd:
+       e.extrapolated?num(e.extrapolated.bytes/1024,2)+' KiB / QD '+e.extrapolated.qd+' · 외삽 제외':'가정값',
      ...['p95','p99','p999'].map(k=>num(e.measurement?.[k],2))])).join('');
    const period=b.period===1?'매 Decode':'첫 선택 포함 · '+b.period+'토큰 주기';
    return panel('순간 읽기 · Decode', '<small>'+period+'</small>',

@@ -144,7 +144,7 @@ function renderPressure(r) {
 }
 function renderBigMoeEdge(r) {
   $('tpotLabel').textContent = '평균 TPOT';
-  $('tpsLabel').textContent = '전체 TPS';
+  $('tpsLabel').textContent = '전체 TPS (프리필 포함)';
   $('storageLabel').textContent = '토큰당 정렬 Storage I/O';
   $('hitLabel').textContent = '(layer, expert) LRU 적중률';
   const count = Math.max(1, r.tokens.length);
@@ -165,7 +165,7 @@ function renderBigMoeEdge(r) {
     ['평균 CPU phase', ms(averageCpuMs)],
     ['Global LRU / 용량', `${r.c.runtime.cacheMode} / ${fmt(r.c.runtime.cacheMiB, 0)} MiB`],
     ['Cache hit / eviction', `${pct(r.hit)} / ${r.cacheEvictions}`],
-    ['SSD 관측 / 설정', `${fmt(r.observed, 2)} / ${fmt(r.c.ssdBW, 2)} GB/s`],
+    ['SSD 디코드 경과 시간 기준 / 설정', `${fmt(r.observed, 2)} / ${fmt(r.c.ssdBW, 2)} GB/s`],
     ['누적 Expert read', `${fmt(r.decodeStorageGB, 3)} GB`]
   ]);
   const last = r.tokens[r.tokens.length - 1].memory;

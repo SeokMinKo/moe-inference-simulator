@@ -207,7 +207,7 @@ const MEM = {
 
   const ramIDs=Object.keys(MEM).filter(k=>MEM[k].family==='dram');
   const flashIDs=Object.keys(MEM).filter(k=>MEM[k].family!=='dram');
-  const mobile=id=>id==='edge'||id==='qualcomm80'||COMPUTE[id]?.group===phone||COMPUTE[id]?.group?.endsWith('NPU');
+  const mobile=id=>id==='edge'||COMPUTE[id]?.group===phone;
   // Only the two legacy, hypothetical systems have explicit model assumptions.
   function rate(p){return p.peak??p.modelPeak;}
   function precisionFor(system,key){
@@ -294,6 +294,7 @@ const MEM = {
       ...(MEM[memory].bw===v.bw?{}:{bwOverride:v.bw}),
       ...(rate(precisionFor(compute,precision))===v.peak||!(v.peak>0)?{}:{peakOverride:v.peak})};
   }
+  const labRanges={memory:[1,4096],bw:[1,100000],ssdBW:[.05,3072],bwEff:[10,100],computeEff:[5,100]};
   function fromRoof(state,original={}){
     if(!Object.hasOwn(COMPUTE,state.compute)||!Object.hasOwn(MEM,state.memory))return null;
     const m=MEM[state.memory],precision=state.precision??COMPUTE[state.compute].defaultPrecision;
@@ -304,14 +305,27 @@ const MEM = {
     const system=legacy?original.system:state.compute;
     const values={system,precision:legacy?COMPUTE[system].defaultPrecision:precision,peak,computeEff:state.computeEff};
     const memory=state.capOverride??m.capacity,bw=state.bwOverride??m.bw;
+    const platform=COMPUTE[system];
     if(m.family==='dram'){
-      const same=original.ram==='auto'&&memory===Number(original.memory)&&bw===Number(original.bw);
+      const same=system===original.system&&original.ram==='auto'&&memory===Number(original.memory)&&bw===Number(original.bw);
       Object.assign(values,{ram:same?'auto':state.memory,memory,bw,bwEff:state.bwEff});
     }else{
-      Object.assign(values,{offload:state.memory,ssdBW:bw*state.bwEff/100,randomBW:0,curve:''});
+      if(system!==original.system&&platform.memory!=null){
+        const ram=platform.ram||'auto';
+        Object.assign(values,{ram:systems[system]?'auto':ram,memory:platform.memory,
+          bw:platform.bw,bwEff:100});
+      }
+      Object.assign(values,{offload:state.memory,ssdBW:bw*(state.bwEff??100)/100,randomBW:0,curve:''});
+    }
+    for(const [key,[lo,hi]] of Object.entries(labRanges)){
+      if(!Object.hasOwn(values,key))continue;
+      const n=values[key]??100;
+      if(!Number.isFinite(n))return null;
+      values[key]=Math.max(lo,Math.min(hi,key.endsWith('Eff')?Math.round(n):n));
+      if(values[key]!==n)console.warn('roofline.labRange',{key,input:n,applied:values[key]});
     }
     return values;
   }
-  return {PEAK_MIN,PEAK_MAX,validPeak,normalizePrecision,formatBandwidth,renderSources,MEM,COMPUTE,systems,names,formats,precisionFor,rate,describe,sourceLink,precisionOptions,ramIDs,flashIDs,mobile,unit,device,configure,restoreInputs,effective,roof,fromRoof};
+  return {labRanges,PEAK_MIN,PEAK_MAX,validPeak,normalizePrecision,formatBandwidth,renderSources,MEM,COMPUTE,systems,names,formats,precisionFor,rate,describe,sourceLink,precisionOptions,ramIDs,flashIDs,mobile,unit,device,configure,restoreInputs,effective,roof,fromRoof};
 })();
 if(typeof module!=='undefined')module.exports=Hardware;

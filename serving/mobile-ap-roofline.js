@@ -216,8 +216,10 @@ function exposedFlashWaitMs({ flashReadyMs, computeEndMs, overlapEfficiency = 1 
 function predictTokenFromMeasuredComponents({ computeMs, exposedFlashWaitMs: flashWaitMs, residualMs = 0 }) {
   finite(computeMs, 'computeMs');
   finite(flashWaitMs, 'exposedFlashWaitMs');
-  finite(residualMs, 'residualMs');
+  // Measured phases can overlap. Keep the signed reconciliation term for identity replay.
+  finite(residualMs, 'residualMs', -Infinity);
   const tpotMs = computeMs + flashWaitMs + residualMs;
+  if (tpotMs < 0) throw new RangeError('Signed residual exceeds total component time.');
   return { tpotMs, tps: tpotMs > EPS ? 1000 / tpotMs : Infinity, computeMs, exposedFlashWaitMs: flashWaitMs, residualMs };
 }
 
@@ -232,14 +234,14 @@ function predictBackendFromAnchor({ anchorId, targetBackend, computeScale = null
     const ratio = measuredDenseBackendRatio(anchor.hardwareId, 'gemma4-e4b', 'gpu', 'cpu');
     if (!ratio) throw new Error('No same-device CPU/GPU calibration pair available.');
     scale = ratio.latencyRatio;
-    scaleEvidence = ratio.evidence;
+    scaleEvidence = ratio.modelId === anchor.modelId ? ratio.evidence : 'same-device-cross-model-transfer';
   }
   if (!Number.isFinite(scale) || scale <= 0) {
     throw new Error('A positive computeScale is required. NPU is intentionally not inferred from TOPS alone.');
   }
   const computeMs = parts.computeMs * scale;
   const flashWaitMs = preserveExposedFlashWait ? parts.exposedFlashWaitMs : 0;
-  const residualMs = Math.max(0, parts.residualMs || 0) * residualScale;
+  const residualMs = (parts.residualMs ?? 0) * finite(residualScale, 'residualScale');
   return {
     schema: MOBILE_AP_SCHEMA,
     anchorId,

@@ -20,7 +20,10 @@ function emptyStorageIOSeries() {
 function storageIOMetric(event, yMode, elapsedMs) {
   if (yMode === 'service-ms') return event.service;
   if (yMode === 'queue-ms') return event.wait;
-  if (yMode === 'gbps') return event.gb / Math.max(EPS, elapsedMs / 1000);
+  if (yMode === 'gbps') {
+    const duration = Math.max(elapsedMs, event.service);
+    return duration > EPS ? event.gb * 1000 / duration : 0;
+  }
   return event.gb;
 }
 
@@ -29,7 +32,7 @@ function buildStorageIOBuckets(result, options = {}) {
   const xMode = ['token-index', 'completion-time', 'cumulative-io'].includes(options.xMode) ? options.xMode : 'token-index';
   const yMode = ['gb', 'gbps', 'service-ms', 'queue-ms'].includes(options.yMode) ? options.yMode : 'gb';
   const firstTokenMs = result.tokens[0]?.tpot || 0;
-  const prefillElapsedMs = Math.max(EPS, (result.ttft || 0) - firstTokenMs);
+  const prefillElapsedMs = Math.max(0, (result.ttft || 0) - firstTokenMs);
   const sources = [
     { label: 'Prefill', events: result.prefillStorageEvents || [], elapsedMs: prefillElapsedMs },
     ...result.tokens.map((token, index) => ({ label: `Token ${index + 1}`, events: token.storageEvents || [], elapsedMs: Math.max(EPS, token.tpot || 0) }))
@@ -40,9 +43,11 @@ function buildStorageIOBuckets(result, options = {}) {
     if (index > 0) completionMs = index === 1 ? Number(result.ttft || source.elapsedMs) : completionMs + source.elapsedMs;
     const series = emptyStorageIOSeries();
     let bucketGB = 0;
-    for (const event of source.events) {
-      if (!event || !Number.isFinite(event.gb) || !Number.isFinite(event.service) || !Number.isFinite(event.wait)) continue;
-      series[storageIOSeriesForKind(event.kind)] += storageIOMetric(event, yMode, source.elapsedMs);
+    const events = source.events.filter(e => e && [e.gb, e.service, e.wait].every(Number.isFinite));
+    // All kinds share a serial storage resource. Include the asynchronous tail once.
+    const span = Math.max(source.elapsedMs, events.reduce((sum, e) => sum + e.service, 0));
+    for (const event of events) {
+      series[storageIOSeriesForKind(event.kind)] += storageIOMetric(event, yMode, span);
       bucketGB += event.gb;
     }
     cumulativeGB += bucketGB;

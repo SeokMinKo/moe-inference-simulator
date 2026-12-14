@@ -16,6 +16,17 @@ const docs=read('serving/docs/hardware-presets.md');
 const catalog=read('hardware.js').trim();
 const roof=read('roofline-lab/index.html');
 const batch=read('moe-inference-simulator.html');
+const bridgeMax=Number(read('lab-bridge.js').match(/id="lb-ssdBW"[^>]*max="([^"]+)"/)[1]);
+assert.equal(bridgeMax,require('../diagnosis.js').limits.ssdBW[1],'Lab bridge bandwidth limit');
+for(const id of H.flashIDs)assert.ok(H.MEM[id].bw<=bridgeMax,id+' exceeds bridge limit');
+const catalogSource=roof.slice(roof.indexOf('const MODEL_CATALOG'),roof.indexOf('const MODELS ='));
+const poolSource=roof.slice(roof.indexOf('function expertPoolB'),roof.indexOf('function cacheGB'));
+const models=vm.runInNewContext(catalogSource+poolSource+'MODEL_CATALOG.map(m=>[m,expertPoolB(m)])');
+assert.ok(models.length>0);
+for(const [m,pool] of models){
+  const shared=m.activeB-pool*m.k/m.expertCount;
+  assert.ok(shared>=0 && pool>0 && Math.abs(shared+pool-m.mainB)<1e-9,m.id+' parameter conservation');
+}
 assert.equal(roof.split('// BEGIN GENERATED HARDWARE\n')[1].split('\n// END GENERATED HARDWARE')[0],catalog,'Rebuild Roofline');
 for(const file of ['hardware.js','config.js','model.js','sweep.js','app.js']){
   assert.ok(batch.includes('<script>'+read(file)+'</script>'),'Rebuild standalone '+file);
@@ -130,7 +141,7 @@ assert.deepEqual(Object.fromEntries(Object.entries(H.MEM).filter(([,m])=>!m.plat
 });
 const sha256=data=>require('node:crypto').createHash('sha256').update(data).digest('hex');
 const ap=read('serving/mobile-ap-roofline.js');
-assert.equal(sha256(ap.slice(ap.indexOf('const MOBILE_AP_MEASUREMENTS'))),'f0bc22f6d3139dfa855b51522330461323730181722b5bff8dc24aedd9a68d86','Galaxy calibration changed');
+assert.equal(sha256(ap.slice(ap.indexOf('const MOBILE_AP_MEASUREMENTS'),ap.indexOf('function finite('))),'862bf88225dce4c67f64ac972dd50bb69753d327f678527384d142f9ad7ab21d','Galaxy calibration changed');
 assert.equal(cli.measurements.length,5);
 assert.equal(sha256(JSON.stringify(cli.measurements)),'fcbdbd86aec7a24cd2def0f92e7b55007fdfb32322142d722c11e0da71bed761','CLI measurement decomposition changed');
 console.log('Shipping evidence OK: 7 device profiles, 4 CLI memory profiles, 5 unchanged decompositions');

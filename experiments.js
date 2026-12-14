@@ -22,11 +22,17 @@ const Experiments = (() => {
     return v.model==='custom'?'Custom MoE · '+v.totalB+'B':lab.models[v.model].name;
   }
   const version='lab-2.0';
+  function vary(v,key,value){
+    const state={...v,[key]:value};
+    if(key==='ssdBW'&&v.randomBW)
+      state.randomBW=Math.min(lab.limits.randomBW[1],v.randomBW*value/v.ssdBW);
+    return state;
+  }
   function sensitivity(v) {
     const r=lab.diagnose(v,false);
     return ['bw','ssdBW','peak'].map(key=>{
       const value=Math.min(lab.limits[key][1],v[key]*1.1);
-      const next=lab.diagnose({...v,[key]:value},false);
+      const next=lab.diagnose(vary(v,key,value),false);
       return {key,value,per:next.decode.tps?next.decode.tps/v.batch:null,
         gain:r.decode.tps&&next.decode.tps?100*(next.decode.tps/r.decode.tps-1):null,
         first:next.ttft};
@@ -112,6 +118,10 @@ const Experiments = (() => {
       ssdBW:[.25,.5,1,1.5,2,2.5,3,3.5,4,4.5,5,6,7,8,10,12,14,16,20,24,28,32],
       hitPct:[0,10,20,30,40,50,60,70,75,80,85,90,92,95,97,98,99,100],
       lat:[2000,1000,750,500,400,300,250,200,150,120,100,80,60,50,40,30,20,10,5,1,0]};
+    for(const key of ['bw','ssdBW']){
+      const max=lab.limits[key][1];
+      while(grid[key].at(-1)<max)grid[key].push(Math.min(max,grid[key].at(-1)*2));
+    }
     if(v.model==='custom')grid.repick=[1,2,4,8,16,32,64,128,256,512].filter(n=>n<=v.output);
     const result=lab.diagnose(v,false);
     const floors=[];
@@ -122,7 +132,7 @@ const Experiments = (() => {
         continue;
       }
       const candidates=[...new Set([...values,...(v[key]>=0?[v[key]]:[])])].sort((a,b)=>key==='lat'?b-a:a-b);
-      const row=candidates.find(n=>run({[key]:n}).ok);
+      const row=candidates.find(n=>run(vary(v,key,n)).ok);
       floors.push({key,value:row??null,candidates});
     }
     const drives=device(v)==='UFS'?['UFS 4.1','UFS 5.0']:['Client PCIe 4','Client PCIe 5','Enterprise PCIe 5'];
@@ -169,7 +179,7 @@ const Experiments = (() => {
     const rows=[];
     function visit(state,i){
       if(i<keys.length) {
-        for(const value of grid[i])visit({...state,[keys[i]]:value},i+1);
+        for(const value of grid[i])visit(vary(state,keys[i],value),i+1);
         return;
       }
       const p=point(state);
@@ -182,6 +192,7 @@ const Experiments = (() => {
     return {rows,best,goal,advice:goal?inverse(best?.v||v,spec):null};
   }
   function events(v,r) {
+    if(!Number.isInteger(v.seed)||v.seed<1||v.seed>lab.limits.seed[1])throw RangeError('seed 범위를 확인하세요.');
     if(!r.itl)return null;
     const gaps=lab.intervals(true);
     let state=v.seed,count=0;
@@ -221,9 +232,13 @@ const Experiments = (() => {
   }
   function serving(v,r) {
     v=hw.effective(v);
-    return {layers:r.m.layers,experts:r.m.experts,active:r.m.active,
+    const discrete=['rtx5090','rtxpro6000','r9700','w7900'].includes(v.system);
+    const servingId=hw.COMPUTE[v.system]?.servingId;
+    // A discrete device supplies no host specification. Keep the Serving host controls.
+    const placement=discrete?{arch:'discrete',vram:v.memory}:{arch:'unified',host:v.memory,dramBW:v.bw};
+    return {...placement,...(servingId?{servingId}:{}),layers:r.m.layers,experts:r.m.experts,active:r.m.active,
       esize:r.bank*1000/(1.03*r.m.layers*r.m.experts),resident:r.trunk+r.table,
-      host:v.memory,dramBW:v.bw,ssdBW:v.ssdBW,lat:v.lat,qd:v.qd,prompt:r.fresh,
+      ssdBW:Math.min(v.ssdBW,v.randomBW||v.ssdBW),lat:v.lat,qd:v.qd,prompt:r.fresh,
       output:v.output,context:r.start,kv:r.kv*1e6/(v.batch*r.length),conc:v.batch,
       reserve:v.workspace,cold:Number(v.mode==='e2e'&&v.cacheMode==='cold')};
   }

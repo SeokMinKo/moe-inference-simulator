@@ -338,13 +338,13 @@
     const fit=Bench.predict(v,false).decode;
     const note=fit.calibrated?'<div class="panel warn">Batch 1 · '+Bench.engines[v.engine]+' 보간 '+num(fit.tps)+' tok/s · 물리 상한 '+num(fit.raw)+' tok/s. 비교 곡선은 모든 배치에 물리 모델을 사용합니다.</div>':'';
     const offload = data.find((x) => x.ssdBW > 0);
-    const transition = data.find((x) => x.bound === 'SSD');
+    const transition = data.find((x) => x.bound === X.device(v));
     const hint = transition
-      ? `비교한 조건 중 Batch ${transition.batch}에서 처음으로 SSD 서비스 시간이 가장 깁니다.`
+      ? `비교한 조건 중 Batch ${transition.batch}에서 처음으로 ${X.device(v)} 서비스 시간이 가장 깁니다.`
       : offload
-        ? `Batch ${offload.batch}에서 SSD 읽기가 발생하지만 비교 구간에서 SSD 서비스 시간이 가장 긴 행은 없습니다.`
+        ? `Batch ${offload.batch}에서 ${X.device(v)} 읽기가 발생하지만 비교 구간에서 ${X.device(v)} 서비스 시간이 가장 긴 행은 없습니다.`
         : data.some((x) => x.tps !== null)
-          ? '실행 가능한 배치에서 Decode 중 SSD 읽기가 없습니다.'
+          ? `실행 가능한 배치에서 Decode 중 ${X.device(v)} 읽기가 없습니다.`
           : '실행 가능한 Decode 구간이 없습니다.';
     const time = scaleMetric === 'tpot';
     return (
@@ -607,7 +607,7 @@
   let view = ['compare','design','storage', 'bench', 'scaling', 'workloads'].includes(params.get('view'))
     ? params.get('view')
     : 'overview';
-  let pressure = params.get('pressure') || defaults.pressure;
+  let pressure = defaults.pressure;
   let scaleMetric = params.get('scaleMetric') === 'tpot' ? 'tpot' : 'tps';
   let manual = false;
   const modeFields = ['prompt', 'output', 'depth', 'cacheMode', 'batch'];
@@ -617,7 +617,7 @@
     by('topology').value='';
     by('topology-note').textContent=defaultTopologyNote;
     for (const key of Object.keys(defaults)) if (key !== 'pressure') by(key).value = v[key];
-    pressure = v.pressure;
+    pressure = Object.hasOwn(options.pressure,v.pressure)?v.pressure:defaults.pressure;
   }
   function visibility() {
     const e2e = by('mode').value === 'e2e',
@@ -684,6 +684,8 @@
     by('share').disabled = by('save-case').disabled = by('pin').disabled = false;
     last = v;
     by('fio-state').textContent=v.curve?'fio 측정점 '+IoProfile.decode(v.curve).length+'개 · log₂(BS·QD) 축에서 가까운 점 사용':'fio 미적용';
+    if(v.curve&&[r.prefill,r.decode].some(p=>p.events?.some(e=>e.extrapolated)))
+      by('fio-state').textContent+=' · 측정 범위 밖(2옥타브 초과) 외삽 제외, 설정 지연 적용';
     by('fio-clear').disabled=!v.curve;
     const compatible=k=>X.device(v)!=='HBF'&&k.startsWith('UFS')===(X.device(v)==='UFS');
     for(const opt of by('drive').options)opt.hidden=!!opt.value&&!compatible(opt.value);
@@ -1054,7 +1056,7 @@
       const key=e.target.id.slice(5);
       spec[key]=e.target.type==='number'?Number(e.target.value):e.target.value;
       if(key==='axis')by('plan-values').value=spec.values=series[spec.axis];
-      history.replaceState(null,'','?'+encoded(last));
+      if(location.protocol.startsWith('http'))history.replaceState(null,'','?'+encoded(last));
       by('results').textContent='후보가 변경되었습니다. 다시 실행하세요.';
     };
     search.onsubmit=e=>{e.preventDefault();runPlan(v);};
@@ -1098,7 +1100,7 @@
             }).join(''))+info(`입력한 후보만 비교합니다. 연속 범위의 최솟값이나 실측 보장치가 아닙니다.${picks.length>64?' 표에는 첫 64개를 표시합니다.':''}`);
         const extra=data.advice?panels.advice(data.advice,best?.v||v):'';
         cachedPlan={base:v,rows,advice:data.advice,html:out.innerHTML+extra};
-        restoreTable();history.replaceState(null,'','?'+encoded(last));updateLinks(last,Bench.predict(last,false));
+        restoreTable();if(location.protocol.startsWith('http'))history.replaceState(null,'','?'+encoded(last));updateLinks(last,Bench.predict(last,false));
       };
       worker.postMessage({v,spec:spec.mode==='axis'?{...spec,[spec.axis]:spec.values}:spec});
     }

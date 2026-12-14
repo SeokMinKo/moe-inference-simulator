@@ -153,7 +153,8 @@ function installArtifactV5() {
 
   const createV4 = createScenarioArtifact;
   createScenarioArtifact = function createScenarioArtifactV5(config, result, sweepExecution = null) {
-    const artifact = createV4(config, result, sweepExecution);
+    let canonicalResult = result;
+    const artifact = createV4(config, result, sweepExecution, resolved => { canonicalResult = resolved; });
     const provenance = { ...artifact.provenance, schemaVersion: ARTIFACT_V5_SCHEMA };
     const envelope = {
       ...artifact,
@@ -167,7 +168,7 @@ function installArtifactV5() {
         requiresExactProvenance: true
       }
     };
-    envelope.executionIdentity = artifactV5ExecutionIdentity(envelope, result);
+    envelope.executionIdentity = artifactV5ExecutionIdentity(envelope, canonicalResult);
     envelope.runId = servingRunId(envelope.config, envelope.requests, envelope.provenance, envelope.executionIdentity);
     artifactV5ValidateEnvelope(envelope);
     return envelope;

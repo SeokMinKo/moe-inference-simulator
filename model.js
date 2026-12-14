@@ -146,7 +146,7 @@ function labRoof(v,r,fixedDomain=null){
  const curve=(b,compute)=>{
   const k=compute*1000/b,vals=[xmin,xmax];if(k>xmin&&k<xmax)vals.push(k);
   const bottom=ymin*1000/b;if(bottom>xmin&&bottom<xmax)vals.push(bottom);
-  return vals.sort((a,b)=>a-b).filter(a=>Math.min(compute,b*a/1000)>=ymin).map(a=>`${x(a).toFixed(2)},${y(Math.min(compute,b*a/1000)).toFixed(2)}`).join(' ');
+  return vals.sort((a,b)=>a-b).filter(a=>compute>=ymin&&a>=bottom).map(a=>`${x(a).toFixed(2)},${y(Math.min(compute,b*a/1000)).toFixed(2)}`).join(' ');
  };
  const xticks=[],yticks=[];
  for(let e=0;e<=Math.log2(xmax);e+=4){const a=2**e;if(a>=xmin)xticks.push({v:a,p:x(a)});}

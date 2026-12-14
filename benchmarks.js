@@ -23,7 +23,7 @@ const Bench = (() => {
       v.depth <= 32768 &&
       result.total <= v.memory &&
       ['model', 'system', 'precision', 'ram', 'offload', 'bwEff', 'computeEff', 'memory', 'peak', 'bw', 'batch', 'kvFormat', 'workspace'].every(
-        (key) => v[key] === lab.defaults[key],
+        (key) => v[key] === lab.defaults[key] || (key === 'ram' && v.ram === 'ram-halo'),
       );
     phases.forEach((name, i) => {
       const p = result[name];
