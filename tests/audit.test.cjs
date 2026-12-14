@@ -169,3 +169,38 @@ test('Roofline applies hardware separately from restoring the source workload',(
   assert.equal(Number(applied.get('ssdBW')),1843.2);
   assert.equal(roofline('?compute=jalapeno').doc.querySelector('#apply-hardware').hasAttribute('href'),false);
 });
+
+test('earlier Lab custom handoffs retain the original system and its calibration precision',()=>{
+  const original=new URLSearchParams({system:'halo',memory:128,bw:256,peak:60,ram:'auto'});
+  const {doc}=roofline('?compute=custom&peakOverride=60&capOverride=128&bwOverride=256&fromLab='+encodeURIComponent(original));
+  const q=new URL(doc.querySelector('#apply-hardware').getAttribute('href'),'https://example.org').searchParams;
+  assert.deepEqual(['system','precision','peak'].map(k=>q.get(k)),['halo','fp16','60']);
+});
+
+test('Roofline separates compute precision, manual overrides, sharing and weight bits',()=>{
+  const {doc,api,share}=roofline('?compute=rtx5090&precision=int8&bits=4&computeEff=100');
+  const control=doc.querySelector('#compute-precision');
+  assert.equal(control.value,'int8');
+  assert.equal(share().get('precision'),'int8');
+  assert.equal(api.getState().bits,4);
+  assert.match(doc.querySelector('#metric-peak').textContent,/838/);
+  const change=(id,value,event='change')=>{
+    const el=doc.querySelector(id);
+    el.value=value;
+    el.dispatchEvent(new doc.defaultView.Event(event));
+  };
+  change('#compute-precision','fp8');
+  assert.match(doc.querySelector('#metric-peak').textContent,/419/);
+  for(const id of ['#roofline','#roofline-prefill'])assert.match(doc.querySelector(id).textContent,/TFLOPS/);
+  change('#compute','a19pro');
+  assert.match(doc.querySelector('#compute-trust').textContent,/제3자/);
+  change('#compute-precision','fp16');
+  assert.match(doc.querySelector('#compute-trust').textContent,/미공개/);
+  assert.ok(!doc.querySelector('#apply-hardware').hasAttribute('href'));
+  change('#peak-override','12.5','input');
+  const q=new URL(doc.querySelector('#apply-hardware').getAttribute('href'),'https://example.org').searchParams;
+  assert.deepEqual(['system','precision','peak','memory','bw'].map(k=>q.get(k)),['a19pro','fp16','12.5','12','75.8']);
+  assert.equal(roofline('?'+share()).state.peakOverride,12.5);
+  change('#compute-precision','int8');
+  assert.equal(api.getState().peakOverride,null);
+});

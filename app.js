@@ -1,6 +1,45 @@
 (()=>{
  const defaults=LAB_DEFAULTS
 ,keys=Object.keys(defaults),el=id=>document.getElementById('lab-'+id);let initialized=false,lastTrigger=null;
+ let computeUnit='TOPS';
+ function hardwareLabels(){
+  const system=el('system').value,precision=el('precision').value;
+  computeUnit=Hardware.unit({system,precision});
+  Hardware.precisionOptions(el('precision'),system);
+  el('hardware-note').textContent=system==='custom'?'Enter effective phase rates.':
+   Hardware.describe(system,precision)+' · 이론 상한입니다. 실효 처리율은 아래에서 조정하세요.';
+  for(const key of ['decodeTops','prefillTops']){
+   const label=(key==='decodeTops'?'Decode':'Prefill')+' · '+computeUnit;
+   document.querySelector('label[for="lab-'+key+'"]').textContent=label;
+   document.querySelector('#lab-sweep-param option[value="'+key+'"]').textContent=label;
+   document.querySelectorAll('[data-labstep="'+key+'"]').forEach(b=>b.setAttribute('aria-label',(b.dataset.delta==='1'?'Increase ':'Decrease ')+label+' by 1'));
+  }
+  el('roof-unit').textContent=computeUnit;
+  el('roof-title').textContent='Hardware roof · '+computeUnit;
+  el('roof-svg').setAttribute('aria-label','Decode and prefill '+computeUnit+' roofs');
+ }
+ function chooseHardware(changeSystem){
+  const system=el('system').value,c=Hardware.COMPUTE[system];
+  if(changeSystem){
+   el('precision').value=c.defaultPrecision;
+   if(c.memory){el('dramGB').value=String(c.memory);el('dramBW').value=String(c.bw);}
+  }
+  const p=Hardware.precisionFor(system,el('precision').value);
+  for(const k of ['decodeTops','prefillTops'])el(k).value=String(Hardware.rate(p)??'');
+  console.debug('batch.hardware',{system,precision:el('precision').value});
+  clearSweep('Hardware changed.');sweep.baseline=null;el('sweep-restore').disabled=true;
+  hardwareLabels();update();
+ }
+ function addOptions(id,options){
+  for(const [key,text] of Object.entries(options)){
+   const option=document.createElement('option');option.value=key;option.textContent=text;el(id).appendChild(option);
+  }
+ }
+ addOptions('system',Hardware.names);
+ addOptions('precision',Hardware.formats);
+ el('system').value='custom';el('precision').value='int8';
+ el('system').addEventListener('change',()=>chooseHardware(true));
+ el('precision').addEventListener('change',()=>chooseHardware(false));
  function flash(node){if(!initialized||!node||matchMedia('(prefers-reduced-motion: reduce)').matches)return;node.classList.remove('lab-flash');void node.offsetWidth;node.classList.add('lab-flash');}
  function show(id,value){const n=el(id);if(n.textContent!==String(value)){n.textContent=String(value);flash(n);}}
  function drawRoof(v,r){
@@ -8,10 +47,10 @@
   el('roof-current').setAttribute('points',z.current);el('roof-reference').setAttribute('points',z.prefillCurve);
   el('roof-grid').innerHTML=z.xticks.map(t=>`<path d="M${t.p},34 V169" stroke="#dce5ed"/><text x="${t.p}" y="186" text-anchor="middle" font-size="12" fill="#536776">${fmt(t.v)}</text>`).join('')+z.yticks.map(t=>`<path d="M48,${t.p} H422" stroke="#dce5ed"/><text x="41" y="${t.p+4}" text-anchor="end" font-size="12" fill="#536776">${fmt(t.v)}</text>`).join('');
   const dot=el('roof-dot');dot.setAttribute('cx',z.point.x);dot.setAttribute('cy',z.point.y);dot.setAttribute('visibility',r.feasible?'visible':'hidden');
-  dot.querySelector('title').textContent=`Decode phase: ${z.intensity.toFixed(3)} ops/byte, ${z.tops.toFixed(3)} TOPS. Main-model decode operations / (decode + repick pauses); excludes TTFT.`;
+  dot.querySelector('title').textContent=`Decode phase: ${z.intensity.toFixed(3)} ops/byte, ${z.tops.toFixed(3)} ${computeUnit}. Main-model decode operations / (decode + repick pauses); excludes TTFT.`;
   const pre=el('roof-prefill-dot');pre.setAttribute('cx',z.prefillPoint.x);pre.setAttribute('cy',z.prefillPoint.y);pre.setAttribute('visibility',r.feasible?'visible':'hidden');
-  pre.querySelector('title').textContent=`Prefill phase: ${z.prefillIntensity.toFixed(2)} ops/B, ${z.prefillTops.toFixed(3)} TOPS. Prefill operations / prefill time; excludes initial loading.`;
-  show('roof-readout',r.feasible?`Decode ${z.tops.toFixed(3)} · Prefill ${z.prefillTops.toFixed(3)} TOPS`:'No phase points: allocation does not fit');
+  pre.querySelector('title').textContent=`Prefill phase: ${z.prefillIntensity.toFixed(2)} ops/B, ${z.prefillTops.toFixed(3)} ${computeUnit}. Prefill operations / prefill time; excludes initial loading.`;
+  show('roof-readout',r.feasible?`Decode ${z.tops.toFixed(3)} · Prefill ${z.prefillTops.toFixed(3)} ${computeUnit}`:'No phase points: allocation does not fit');
  }
  function update(){
   try{
@@ -35,6 +74,8 @@
    const all=r.minimumHit>0?` Effective hit ${r.effectiveHit.toFixed(1)}% · overlap ≥ ${r.minimumHit.toFixed(1)}%.`:'';
    el('status').textContent=r.feasible?`Initial pick + ${r.repicks} repicks. ${r.missGB.toFixed(3)} GB miss/pick ÷ ${r.loadBW.toFixed(2)} GB/s load BW + predictor = ${(r.refill*1000).toFixed(1)} ms/pick.${all}`:r.issues.join(' ');
   }catch(error){
+   el('roof-current').setAttribute('points','');
+   el('roof-reference').setAttribute('points','');
    el('roof-dot').setAttribute('visibility','hidden');el('roof-prefill-dot').setAttribute('visibility','hidden');show('roof-readout','Complete the inputs to plot a result.');
    for(const id of ['kvEffective','kvPayload','kvMetadata','kvRatio','kvFormula','unionExperts','totalOutput','perSequenceTPS','tpot','tps','ttft','quality','totalB','activeB','selectedGB','missGB','finalKV','resident','repicks','refill','avgStep','requestSeconds','decodeTPS','ufsTotal'])show(id,'—');
    ['ttft','decode','ufs','predictor'].forEach(k=>el('bar-'+k).style.width='0%');
@@ -122,7 +163,7 @@
   const min=n.hasAttribute('min')?Number(n.getAttribute('min')):-Infinity,max=n.hasAttribute('max')?Number(n.getAttribute('max')):Infinity;
   n.value=String(Math.round(Math.min(max,Math.max(min,v+Number(btn.dataset.delta)))*1e6)/1e6);flash(n);n.dispatchEvent(new Event('input',{bubbles:true}));
  }));
- el('reset').addEventListener('click',()=>{clearSweep('Defaults restored.');sweep.baseline=null;el('sweep-restore').disabled=true;keys.forEach(k=>{if(el(k).value!==String(defaults[k])){el(k).value=String(defaults[k]);flash(el(k));}});update();});
+ el('reset').addEventListener('click',()=>{el('system').value='custom';el('precision').value='int8';hardwareLabels();clearSweep('Defaults restored.');sweep.baseline=null;el('sweep-restore').disabled=true;keys.forEach(k=>{if(el(k).value!==String(defaults[k])){el(k).value=String(defaults[k]);flash(el(k));}});update();});
  function close(){el('modal').classList.add('hidden');if(lastTrigger){lastTrigger.focus();lastTrigger=null;}}
  el('how').addEventListener('click',()=>{if(sweep.running)pauseSweep('Paused while viewing assumptions.');lastTrigger=el('how');el('modal').classList.remove('hidden');el('close').focus();});el('close').addEventListener('click',close);
  el('modal').addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();close();}if(e.key==='Tab'){e.preventDefault();el('close').focus();}});
@@ -137,9 +178,14 @@
    link.textContent='Inference Lab · 원래 실험 복원';
    try{
     simulateMoE(cfg);applyInputs(cfg);
+    const source=new URLSearchParams(query.get('fromLab')),system=source.get('system');
+    if(Object.hasOwn(Hardware.COMPUTE,system)){
+     el('system').value=system;
+     el('precision').value=Object.hasOwn(Hardware.formats,source.get('precision'))?source.get('precision'):Hardware.COMPUTE[system].defaultPrecision;
+    }
     document.querySelector('.dek').textContent='고정 배치 IFP · 이전 설정에서 구조와 하드웨어를 변환했습니다. PLE 상주 후 남는 공간으로 Expert 캐시를 계산합니다. 기존 KV는 예약 용량에 포함하고 새 입력만 처리합니다. 평균 KV와 캐시 적중률을 쓰며 초기 전체 적재 시간은 제외합니다.';
    }catch(error){document.querySelector('.dek').textContent='변환 불가 · '+error.message+' 기본 설정을 표시합니다.';}
   }
  }
- update();
+ hardwareLabels();update();
 })();

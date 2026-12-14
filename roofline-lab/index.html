@@ -32,11 +32,17 @@
 <div class="dashboard"><aside class="panel controls">
  <div class="control-title"><h2><span class="stepno">01</span> Memory hierarchy</h2><span class="badge">SWAP & COMPARE</span></div>
  <div class="label-row"><label>데이터 공급 계층</label><span id="mem-kind" class="value">—</span></div><div class="control-grid" id="mem-grid"></div>
+ <label class="label" for="platform-memory">플랫폼 메모리</label>
+ <select class="select" id="platform-memory"><option value="" disabled>위 계층 사용 중</option></select>
  <div class="control-mini" id="memory-notes">—</div>
  <div class="control-divider"></div>
  <div class="control-title"><h2><span class="stepno">02</span> Compute engine</h2></div>
  <label class="label" for="compute">NPU / GPU / TPU / Custom</label><select class="select" id="compute"></select>
+ <label class="label" for="compute-precision">Compute precision · 연산 정밀도</label>
+ <select class="select" id="compute-precision"></select>
+ <p class="control-mini" id="compute-trust" role="status" style="color:var(--amber)"></p>
  <p class="control-mini" id="compute-note"></p>
+ <a class="control-mini" id="compute-source" target="_blank" rel="noopener noreferrer" style="color:var(--cyan)"></a>
  <a id="apply-hardware" style="display:inline-block;color:var(--cyan);font-size:14px;line-height:1.6;margin-top:10px"></a>
  <div class="control-divider"></div>
  <div class="control-title"><h2><span class="stepno">03</span> Workload</h2></div>
@@ -51,14 +57,14 @@
  <details class="advanced"><summary>고급 설정 · 실제 HW 값으로 덮어쓰기</summary><div class="advanced-body">
  <div class="advanced-row"><label class="label" for="bw-override">Memory bandwidth (GB/s)</label><input class="input" id="bw-override" type="number" min="0.1" step="any" aria-label="memory bandwidth override"></div>
  <div class="advanced-row"><label class="label" for="cap-override">Memory/storage capacity (GB)</label><input class="input" id="cap-override" type="number" min="1" step="any"></div>
- <div class="advanced-row"><label class="label" for="peak-override">Compute peak (TOPS at stated precision)</label><input class="input" id="peak-override" type="number" min="0.01" step="any"></div>
+ <div class="advanced-row"><label class="label" for="peak-override">Compute peak (<span data-unit>TOPS</span>)</label><input class="input" id="peak-override" type="number" min="0.01" step="any"></div>
  <div class="advanced-row"><label class="label" for="routing">Expert reuse strategy</label><select class="select" id="routing"><option value="independent">서로 독립 라우팅 · 기대 고유 수</option><option value="same">같은 Expert 집합 · 상한 재사용</option><option value="disjoint">최소 재사용 · 최악 합집합</option></select></div>
  <button class="ghost" id="restore-presets" style="width:100%">하드웨어 프리셋 수치 복원</button>
  </div></details>
  <div class="warningbox">⚠ <strong>개념적 What-if 모델</strong><br>서로 다른 SoC·메모리의 조합은 실제 연결 또는 공식 호환을 뜻하지 않습니다. UFS/PCIe는 직접 연산 메모리가 아닌 Weight Streaming 경로로 모델링합니다.</div>
 </aside><main class="main-stack">
-  <section class="panel graph-panel"><div class="card-head"><div><h2>Hardware Roofline <span style="color:#5e8792">/</span> Prefill &amp; Decode</h2><p>Y: 달성 연산 처리율 (TOPS) · X: Arithmetic Intensity (OP/Byte), 로그 축</p></div><div class="legend"><span><i></i>현재 Memory</span><span><i class="baseline"></i>비교 Memory</span></div></div>
-  <div class="metrics"><div class="metric"><small>Memory effective bandwidth</small><b id="metric-bw">—</b><em>GB/s</em></div><div class="metric"><small>Effective compute ceiling</small><b id="metric-peak">—</b><em>TOPS</em></div><div class="metric"><small>Ridge point (AI critical)</small><b id="metric-ridge">—</b><em>OP/Byte</em></div></div>
+  <section class="panel graph-panel"><div class="card-head"><div><h2>Hardware Roofline <span style="color:#5e8792">/</span> Prefill &amp; Decode</h2><p>Y: 달성 연산 처리율 (<span data-unit>TOPS</span>) · X: Arithmetic Intensity (OP/Byte), 로그 축</p></div><div class="legend"><span><i></i>현재 Memory</span><span><i class="baseline"></i>비교 Memory</span></div></div>
+  <div class="metrics"><div class="metric"><small>Memory effective bandwidth</small><b id="metric-bw">—</b><em>GB/s</em></div><div class="metric"><small>Effective compute ceiling</small><b id="metric-peak">—</b><em data-unit>TOPS</em></div><div class="metric"><small>Ridge point (AI critical)</small><b id="metric-ridge">—</b><em>OP/Byte</em></div></div>
   <div class="phase-rooflines">
     <div class="phase-chart-block"><div class="phase-chart-title"><div><span class="phase-num">01</span><strong>Decode Roofline</strong><small>다음 출력 토큰 · Batch마다 Weight 다시 접근</small></div><span class="phase-badge decode">OUTPUT TPS</span></div><div class="chartwrap"><svg class="roof-svg" id="roofline" viewBox="0 0 900 340" role="img" aria-label="Decode Roofline, separated markers without inline overlapping labels"></svg><div class="tooltip" id="tooltip"></div></div><div class="model-legend" id="decode-legend" aria-label="Decode 모델별 성능"></div></div>
     <div class="phase-chart-block"><div class="phase-chart-title"><div><span class="phase-num">02</span><strong>Prefill Roofline</strong><small>입력 프롬프트 병렬 처리 · Weight 재사용 모델</small></div><span class="phase-badge prefill">INPUT TOK/S</span></div><div class="chartwrap"><svg class="roof-svg" id="roofline-prefill" viewBox="0 0 900 340" role="img" aria-label="Prefill Roofline, separated markers without inline overlapping labels"></svg><div class="tooltip" id="tooltip-prefill"></div></div><div class="model-legend" id="prefill-legend" aria-label="Prefill 모델별 성능"></div></div>
@@ -68,7 +74,7 @@
   </section>
  <section class="panel sweep-panel"><div class="card-head"><div><h2>Batch sweep <span class="annotation">/ 선택 모델</span></h2><p>현재 선택한 추론 단계의 Batch 크기에 따른 Throughput 변화</p></div><div class="sweep-head-controls"><select id="sweep-phase" class="select" aria-label="Batch sweep 추론 단계"><option value="decode">Decode output TPS</option><option value="prefill">Prefill input tok/s</option></select><span id="sweep-name" class="annotation-pill">—</span></div></div><svg id="sweep-chart" class="sweep-plot" viewBox="0 0 900 194" role="img" aria-label="Aggregate tokens per second versus batch size for selected phase"></svg><div class="sweep-footer"><span id="sweep-legend">—</span><span>색상: 현재 / 회색 점선: 비교 메모리</span></div></section>
  <div class="lower"><section class="panel"><h2>Model working set <span class="annotation">/ Prefill·Decode 중 최대 필요 용량</span></h2><table class="data-table"><thead><tr><th>모델</th><th>총 파라미터</th><th>활성 / token</th><th>필요 용량*</th><th>탑재</th></tr></thead><tbody id="model-body"></tbody></table><p class="micro">* 전체 가중치에 8% 여유를 두고 KV와 상태 메모리를 더합니다. Qwen4의 55.5B는 본체 35B와 PLE 테이블 20.5B의 합입니다. 전송량에는 토큰당 PLE 한 행만 포함합니다. 통합 화면의 양자화 파일 용량과 차이가 있습니다. 용량 초과 시 TPS는 <strong style="color:var(--amber)">성능 상한 가정치</strong>일 뿐, 실행 가능한 수치가 아닙니다.</p></section>
- <section class="panel"><h2>Why does it move?</h2><div class="formula">AI = operations / transferred bytes<br>Roof = min(effective TOPS, AI × effective BW / 1000)<br>Decode TPS ≈ Batch / decode step time<br>Prefill tok/s ≈ (Batch × prompt tokens) / prefill time</div><p class="insight" id="insight">—</p><p class="micro">Prefill은 전체 입력 토큰 범위에서 Weight를 1회 재사용하는 낙관적 상한 모델이며, Decode는 1개 토큰씩 생성하는 단계입니다. Compute는 Peak 정밀도와 Weight 정밀도가 동일하다고 보장하지 않습니다. FLOPs·TOPS 혼용은 비교를 위한 연산량 추상화이며, 실제 양자화 커널·디퀀트 비용·스케줄러·네트워크·레이턴시는 반영하지 않습니다.</p></section></div>
+ <section class="panel"><h2>Why does it move?</h2><div class="formula">AI = operations / transferred bytes<br>Roof = min(effective <span data-unit>TOPS</span>, AI × effective BW / 1000)<br>Decode TPS ≈ Batch / decode step time<br>Prefill tok/s ≈ (Batch × prompt tokens) / prefill time</div><p class="insight" id="insight">—</p><p class="micro">Prefill은 전체 입력 토큰 범위에서 Weight를 1회 재사용하는 낙관적 상한 모델이며, Decode는 1개 토큰씩 생성하는 단계입니다. Compute는 Peak 정밀도와 Weight 정밀도가 동일하다고 보장하지 않습니다. FLOPs·TOPS 혼용은 비교를 위한 연산량 추상화이며, 실제 양자화 커널·디퀀트 비용·스케줄러·네트워크·레이턴시는 반영하지 않습니다.</p></section></div>
  </main></div>
  <div class="sources"><section><h3>References · Memory & compute</h3><div class="source-list"><a href="https://news.samsungsemiconductor.com/global/samsung-unveils-industrys-most-powerful-ufs-5-0-solution-for-next-gen-on-device-ai-applications/" target="_blank" rel="noopener">Samsung UFS 5.0 ↗</a><a href="https://pcisig.com/pci-express-6.0-specification" target="_blank" rel="noopener">PCI-SIG 6.0 ↗</a><a href="https://my.micron.com/about/blog/memory/dram/lpddr6-enabling-scalable-power-efficient-memory-systems-for-data-centers" target="_blank" rel="noopener">Micron LPDDR6 ↗</a><a href="https://news.skhynix.com/en/hbf-at-fms-2026/" target="_blank" rel="noopener">SK hynix HBF ↗</a><a href="https://www.qualcomm.com/laptops/products/snapdragon-x2-elite" target="_blank" rel="noopener">Qualcomm X2 Elite ↗</a><a href="https://genio.mediatek.com/genio-1200" target="_blank" rel="noopener">MediaTek Genio ↗</a><a href="https://www.nvidia.com/en-us/data-center/hgx/" target="_blank" rel="noopener">NVIDIA HGX ↗</a><a href="https://docs.cloud.google.com/compute/docs/tpus/tpu-machines" target="_blank" rel="noopener">Google Cloud TPU ↗</a><a href="https://openai.com/index/openai-broadcom-jalapeno-inference-chip/" target="_blank" rel="noopener">OpenAI Jalapeño ↗</a></div></section><section><h3>References · Model architecture</h3><div class="source-list"><a href="https://huggingface.co/Qwen/Qwen4-35B-A3B" target="_blank" rel="noopener">Qwen4-35B-A3B ↗</a><a href="https://deepseek.com/en/news/deepseek-v4-1-flash/" target="_blank" rel="noopener">DeepSeek V4.1 Flash ↗</a><a href="https://github.com/QwenLM/Qwen3.8-Flash-Next" target="_blank" rel="noopener">Qwen3.8 Flash Next ↗</a></div><p class="micro">추정 모델: 활성 파라미터 2 OP/parameter, Expert 선택 독립성, sparse lookup/attention traffic 간략화. 기종별 실제 실행 지원은 확인하지 않습니다.</p></section></div>
 <footer class="footer"><span>ROOFLINE LAB / 2.1 · Prefill & Decode sensitivity</span><span id="status" role="status" aria-live="polite">시뮬레이터 준비 완료</span></footer>
@@ -93,33 +99,128 @@ const MEM = {
  hbf1:{name:'HBF · Grade 1',family:'hbf',bw:384,capacity:512,kind:'FLASH · UCIe',note:'OCP HBF Grade 1: 최대 0.384 TB/s / Cube. 상용화·실효 BW는 별도.',source:'OCP HBF draft 2026'},
  hbf3:{name:'HBF · Grade 3',family:'hbf',bw:3072,capacity:512,kind:'FLASH · UCIe',note:'OCP HBF Grade 3: 최대 3.072 TB/s / Cube. NAND 지연·페이지 패턴 주의.',source:'OCP HBF draft 2026'}
 };
-const COMPUTE = {
- qualcomm80:{name:'Qualcomm Snapdragon X2 Elite · Hexagon',peak:80,prec:'INT8 TOPS',note:'80 TOPS (X2 Elite 제품군 공개값); 선택 메모리와 실물 결합을 뜻하지 않음.',source:'Qualcomm',group:'Qualcomm NPU'},
- qualcomm45:{name:'Qualcomm Snapdragon X Elite · Hexagon',peak:45,prec:'INT8 TOPS',note:'45 TOPS (X Elite). LLM decode 전용 실측 아님.',source:'Qualcomm',group:'Qualcomm NPU'},
- mtk48:{name:'MediaTek Genio 1200 · AI NPU',peak:4.8,prec:'INT8-class TOPS',note:'MediaTek 공식 최대 AI acceleration 4.8 TOPS, LLM 실측 아님.',source:'MediaTek',group:'MediaTek NPU'},
- mtk40:{name:'MediaTek Genio 700 · AI NPU',peak:4.0,prec:'INT8-class TOPS',note:'MediaTek 공식 최대 AI acceleration 4.0 TOPS.',source:'MediaTek',group:'MediaTek NPU'},
- h200:{name:'NVIDIA H200 SXM · 1 GPU',peak:989.5,prec:'BF16 dense TFLOPS',note:'NVIDIA BF16 sparse 1,979 TFLOPS ÷2 = 989.5 dense (단일 GPU).',source:'NVIDIA',group:'NVIDIA GPU'},
- b200:{name:'NVIDIA B200 SXM · 1 GPU',peak:2250,prec:'BF16 dense TFLOPS',note:'NVIDIA BF16 4.5 PFLOPS sparse ÷2 = 2.25 PFLOPS dense (단일 GPU).',source:'NVIDIA',group:'NVIDIA GPU'},
- tpu6:{name:'Google TPU v6e · 1 chip',peak:918,prec:'BF16 TFLOPS',note:'Google Cloud 공식 BF16 peak per chip 918 TFLOPS.',source:'Google Cloud',group:'Google TPU'},
- tpu7:{name:'Google TPU7x Ironwood · 1 chip',peak:2307,prec:'BF16 TFLOPS',note:'Google Cloud 공식 BF16 peak per chip 2,307 TFLOPS.',source:'Google Cloud',group:'Google TPU'},
- jalapeno:{name:'OpenAI / Broadcom Jalapeño · 수동 값',peak:0,prec:'수치 미공개',note:'Jalapeño는 공식 발표되었지만 공개 검증 가능한 TOPS 수치를 이 모델에 넣지 않았음. 고급 설정에서 수동 입력 필요.',source:'OpenAI / Broadcom',group:'OpenAI'},
- custom:{name:'Custom accelerator · 수동 값',peak:0,prec:'USER INPUT',note:'고급 설정에서 Compute peak TOPS를 직접 입력하세요.',source:'user',group:'Custom'}
-};
-  const systems = {
-    halo: { name: 'AMD Strix Halo', memory: 128, bw: 256, peak: 60 },
-    spark: { name: 'NVIDIA DGX Spark', memory: 128, bw: 273, peak: 100 },
-    edge: { name: 'Mobile · 16 GB', memory: 16, bw: 85, peak: 45 },
-    large: { name: 'Unified · 512 GB', memory: 512, bw: 800, peak: 120 },
-  };
-  const names = {
-    qualcomm80:'Snapdragon X2 Elite',qualcomm45:'Snapdragon X Elite',
-    mtk48:'Genio 1200',mtk40:'Genio 700',h200:'NVIDIA H200 SXM',b200:'NVIDIA B200 SXM',
-    tpu6:'Google TPU v6e',tpu7:'TPU7x Ironwood',jalapeno:'Jalapeño',custom:'Custom · Unified'
-  };
+  const formats={fp16:'FP16 / BF16',fp8:'FP8',int8:'INT8',int4:'INT4 / FP4'};
+  const COMPUTE={}, names={}, systems={};
+  const ai='AI PC', phone='Mobile AP', workstation='Workstation / Edge';
+  const qualcomm='https://www.qualcomm.com/laptops/products/snapdragon-x2-elite';
+  const snapdragon='https://www.qualcomm.com/products/mobile/snapdragon/smartphones/snapdragon-8-series-mobile-platforms/';
+  const amd='https://www.amd.com/en/products/graphics/workstations/';
+  const nvidia='https://www.nvidia.com/en-us/';
+  // Specify dense and sparse independently. No precision inherits a rate from another.
+  function add(id,name,group,source,sourceUrl,defaultPrecision,rates,note,memory,bw,bus,servingId){
+    const platform=Boolean(servingId), estimated=group===phone;
+    const confidence=estimated?'third-party':'official';
+    const precisions={};
+    for(const key of Object.keys(formats)){
+      const [value=null,sparsePeak=null,detail=note]=rates[key]||[];
+      const modelPeak=group==='Systems'?value:null;
+      const peak=modelPeak===null?value:null;
+      const fp4=key==='int4'&&source.startsWith('NVIDIA')&&peak!=null;
+      const unit=key.startsWith('fp')||fp4?'TFLOPS':'TOPS';
+      const label=fp4?'FP4':key==='int4'&&peak?'INT4':formats[key];
+      precisions[key]={peak,modelPeak,unit,label,mode:'dense',sparsePeak,source,sourceUrl,
+        confidence:peak==null?'unknown':confidence,
+        note:value==null?'미공개(수동 입력) · 이 정밀도의 Peak를 직접 입력하세요.':detail};
+    }
+    const p=precisions[defaultPrecision];
+    const ram=platform?'ram-'+id:id==='h200'?'hbm':id==='b200'?'hbmB':undefined;
+    if(platform)MEM[ram]={name:bus+' · '+memory+' GB',family:'dram',kind:'ON-DEVICE · '+bus,
+      capacity:memory,bw,source,sourceUrl,confidence,platform:id,
+      note:name+' · '+bus+' · '+memory+' GB / '+bw+' GB/s'+(estimated?' · 제3자 추정치':'')};
+    names[id]=name;
+    COMPUTE[id]={name,group,source,sourceUrl,defaultPrecision,precisions,ram,servingId,
+      peak:rate(p),prec:p.label+' '+p.unit,note,confidence:p.confidence,
+      memory:memory??MEM[ram]?.capacity,bw:bw??MEM[ram]?.bw};
+    if(['halo','spark','edge','large'].includes(id))systems[id]={name,memory,bw,peak:rate(p)};
+  }
+  add('x2extreme','Snapdragon X2 Elite Extreme',ai,'Qualcomm',qualcomm,'int8',{int8:[80]},
+    'Hexagon NPU · LPDDR5X-9523',64,228,'LPDDR5X 192-bit','snapdragon-x2-elite-extreme');
+  add('qualcomm80','Snapdragon X2 Elite',ai,'Qualcomm',qualcomm,'int8',{int8:[80]},
+    'Hexagon NPU · LPDDR5X-9523',64,152,'LPDDR5X 128-bit','snapdragon-x2-elite');
+  add('halo','AMD Ryzen AI Max+ 395 · Strix Halo',ai,'AMD',
+    'https://www.amd.com/en/products/processors/desktops/ryzen/ryzen-ai-halo/ryzen-ai-max-plus-395.html',
+    'fp16',{fp16:[60],int8:[50,null,'XDNA 2 NPU · 플랫폼 합산 수치 제외']},
+    'Radeon 8060S · FP16 · 40 CU',128,256,'LPDDR5X 256-bit','amd-ryzen-ai-max-plus-395');
+  add('panther','Intel Core Ultra Series 3 (Panther Lake)',ai,'Intel',
+    'https://www.intel.com/content/www/us/en/products/details/processors/core-ultra.html','int8',{int8:[120]},
+    'Arc Xe3 XMX GPU · 대역폭은 9600 MT/s × 128-bit 기준',64,153.6,'LPDDR5X 128-bit','intel-panther-lake');
+  add('lunar','Intel Core Ultra Series 2 (Lunar Lake)',ai,'Intel',
+    'https://www.intel.com/content/www/us/en/products/details/processors/core-ultra/series-2.html','int8',{int8:[67]},
+    '288V Arc Xe2 XMX GPU · 대역폭은 8533 MT/s × 128-bit 기준',32,136.5,'LPDDR5X 128-bit','intel-lunar-lake');
+  add('m5max','Apple M5 Max (128 GB)',ai,'Apple','https://support.apple.com/en-us/126318',
+    'fp16',{},'40-core GPU · Neural Engine · Peak 미공개',128,614,'LPDDR5X','apple-macbook-pro-m5-max-128');
+
+  add('sm8850','Snapdragon 8 Elite Gen 5',phone,'Qualcomm',snapdragon+'snapdragon-8-elite-gen-5',
+    'int8',{int8:[89.4]},'Hexagon NPU · 공식 자료는 세대 간 개선율만 공개',16,84.8,'LPDDR5X 64-bit','snapdragon-8-elite-gen-5');
+  add('sm8750','Snapdragon 8 Elite',phone,'Qualcomm',snapdragon+'snapdragon-8-elite-mobile-platform',
+    'int8',{int8:[65.25]},'Hexagon NPU · 공식 자료는 세대 간 개선율만 공개',16,84.8,'LPDDR5X 64-bit','snapdragon-8-elite');
+  add('dimensity9500','MediaTek Dimensity 9500',phone,'MediaTek','https://www.mediatek.com/products/smartphones/mediatek-dimensity-9500',
+    'int8',{int8:[100]},'NPU 990 · 공식 자료는 구조와 세대 간 개선율만 공개',16,85.3,'LPDDR5X 64-bit','mediatek-dimensity-9500');
+  add('a19pro','Apple A19 Pro',phone,'Apple','https://www.apple.com/iphone-17-pro/specs/',
+    'int8',{int8:[35]},'iPhone 17 Pro · 16-core Neural Engine · 공식 Peak 미공개',12,75.8,'LPDDR5X-9600','apple-a19-pro');
+
+  add('m3ultra','Apple M3 Ultra (512 GB)',workstation,'Apple','https://support.apple.com/en-us/122211',
+    'fp16',{},'80-core GPU · Neural Engine · Peak 미공개',512,819,'LPDDR5','apple-mac-studio-m3-ultra-512');
+  add('spark','NVIDIA DGX Spark (GB10)',workstation,'NVIDIA',nvidia+'products/workstations/dgx-spark/',
+    'int4',{int4:[500,1000]},'GB10 · FP4 Tensor',128,273,'LPDDR5X 256-bit','nvidia-dgx-spark-128');
+  add('rtx5090','NVIDIA GeForce RTX 5090 (32 GB)',workstation,'NVIDIA RTX Blackwell Whitepaper, Appendix A',
+    nvidia+'geforce/graphics-cards/50-series/rtx-5090/','fp16',
+    {fp16:[209.5,419],fp8:[419,838],int8:[838,1676,'Tensor · INT32 누적'],int4:[1676,3352,'FP4 Tensor']},
+    'Tensor · FP32 누적',32,1792,'GDDR7 512-bit','nvidia-rtx-5090-32');
+  add('rtxpro6000','NVIDIA RTX PRO 6000 Blackwell Workstation (96 GB)',workstation,'NVIDIA',
+    nvidia+'products/workstations/professional-desktop-gpus/rtx-pro-6000/','int4',{int4:[2000,4000]},
+    'Workstation Edition · FP4 Tensor',96,1792,'GDDR7 ECC','nvidia-rtx-pro-6000-96');
+  add('r9700','AMD Radeon AI PRO R9700 (32 GB)',workstation,'AMD',amd+'radeon-ai-pro/ai-9000-series/amd-radeon-ai-pro-r9700.html',
+    'fp16',{fp16:[191,383],fp8:[383,766],int8:[383,766],int4:[766,1531]},'RDNA 4 Matrix',32,640,'GDDR6 256-bit','amd-radeon-ai-pro-r9700-32');
+  add('w7900','AMD Radeon PRO W7900 (48 GB)',workstation,'AMD',amd+'radeon-pro/w7900.html',
+    'fp16',{fp16:[123],int8:[123],int4:[245]},'RDNA 3 Matrix',48,864,'GDDR6 ECC','amd-radeon-pro-w7900-48');
+  add('thor','NVIDIA Jetson AGX Thor (128 GB)',workstation,'NVIDIA DS-11945-001',nvidia+'autonomous-machines/embedded-systems/jetson-thor/',
+    'int4',{fp16:[258.5,517],fp8:[517,1035],int8:[517.5,1035],int4:[1035,2070]},'Jetson T5000 · MAXN 130W',128,273,'LPDDR5X 256-bit','nvidia-jetson-agx-thor-128');
+
+  add('edge','Mobile · 16 GB','Systems','Lab model',null,'int8',{int8:[45]},'기존 가상 시스템 가정',16,85);
+  add('large','Unified · 512 GB','Systems','Lab model',null,'int8',{int8:[120]},'기존 가상 시스템 가정',512,800);
+  add('qualcomm45','Snapdragon X Elite','Qualcomm NPU','Qualcomm','https://www.qualcomm.com/laptops/products/snapdragon-x-elite','int8',{int8:[45]},'Hexagon NPU');
+  add('mtk48','Genio 1200','MediaTek NPU','MediaTek','https://www.mediatek.com/iot/products/genio-1200','int8',{int8:[4.8]},'INT8-class AI acceleration');
+  add('mtk40','Genio 700','MediaTek NPU','MediaTek','https://www.mediatek.com/iot/products/genio-700','int8',{int8:[4]},'INT8-class AI acceleration');
+  add('h200','NVIDIA H200 SXM','NVIDIA GPU','NVIDIA',nvidia+'data-center/h200/','fp16',
+    {fp16:[989.5,1979],fp8:[1979,3958],int8:[1979,3958]},'H200 SXM · 1 GPU');
+  add('b200','NVIDIA B200 SXM','NVIDIA GPU','NVIDIA',nvidia+'data-center/technologies/blackwell-architecture/','fp16',
+    {fp16:[2250,4500],fp8:[4500,9000],int8:[4500,9000],int4:[9000,18000]},'B200 SXM · 1 GPU');
+  add('tpu6','Google TPU v6e','Google TPU','Google Cloud','https://cloud.google.com/tpu/docs/v6e','fp16',{fp16:[918]},'BF16 · 1 chip');
+  add('tpu7','TPU7x Ironwood','Google TPU','Google Cloud','https://cloud.google.com/tpu/docs/tpu7x','fp16',{fp16:[2307]},'BF16 · 1 chip');
+  add('jalapeno','Jalapeño','OpenAI','OpenAI / Broadcom',null,'int8',{},'Peak 미공개');
+  add('custom','Custom · Unified','Custom','User input',null,'int8',{},'사용자 입력');
+
   const ramIDs=Object.keys(MEM).filter(k=>MEM[k].family==='dram');
   const flashIDs=Object.keys(MEM).filter(k=>MEM[k].family!=='dram');
-  const mobile=id=>id==='edge'||COMPUTE[id]?.group?.endsWith('NPU');
-  const unit=v=>COMPUTE[v.system]?.prec.includes('TFLOPS')?'TFLOPS':'TOPS';
+  const mobile=id=>id==='edge'||id==='qualcomm80'||COMPUTE[id]?.group===phone||COMPUTE[id]?.group?.endsWith('NPU');
+  // Only the two legacy, hypothetical systems have explicit model assumptions.
+  function rate(p){return p.peak??p.modelPeak;}
+  function precisionFor(system,key){
+    const c=Object.hasOwn(COMPUTE,system)?COMPUTE[system]:COMPUTE.custom;
+    return c.precisions[Object.hasOwn(formats,key)?key:c.defaultPrecision];
+  }
+  const unit=v=>precisionFor(v.system,v.precision).unit;
+  function describe(system,key,peak){
+    const p=precisionFor(system,key);
+    const warning=COMPUTE[system]?.group===phone?'제3자 추정치 (third-party) · 벤더는 절대 TOPS를 공개하지 않았습니다. 메모리와 INT8 Peak는 추정값입니다.':'';
+    const manual=Number(peak)>0&&Number(peak)!==rate(p);
+    const status=rate(p)==null?'미공개(수동 입력)':p.modelPeak!=null?'모델 가정':p.confidence==='official'?'공식 사양':'';
+    return [warning,status,manual?'수동 Peak 적용':'',p.label,
+      rate(p)!=null?'Dense '+rate(p)+' '+p.unit:'',
+      p.sparsePeak!=null?'2:4 Sparse '+p.sparsePeak+' '+p.unit+' (참고)':''].filter(Boolean).join(' · ');
+  }
+  function sourceLink(link,source,url){
+    link.textContent=source;
+    if(typeof url==='string'&&/^https:\/\/[^\s"'<>]+$/.test(url))link.setAttribute('href',url);
+    else link.removeAttribute('href');
+  }
+  function precisionOptions(select,system){
+    for(const option of select.options){
+      const p=precisionFor(system,option.value);
+      option.textContent=p.label+' · '+(rate(p)==null?'미공개(수동 입력)':rate(p)+' '+p.unit);
+    }
+  }
   function device(v){
     if(v.offload==='ufs5')return 'UFS';
     if(MEM[v.offload]?.family==='hbf')return 'HBF';
@@ -128,51 +229,62 @@ const COMPUTE = {
   }
   // Resolve presets before applying manual overrides, including those in shared URLs.
   function configure(base,patch){
-    const v={...base},id=patch.system;
-    if(Object.hasOwn(systems,id)){
-      const {memory,bw,peak}=systems[id];
-      Object.assign(v,{memory,bw,peak,ram:'auto'});
-    }else if(Object.hasOwn(COMPUTE,id)&&id!=='custom'){
-      v.peak=COMPUTE[id].peak||'';
-      if(id==='h200'||id==='b200')v.ram=id==='h200'?'hbm':'hbmB';
+    const v={...base},id=patch.system??base.system;
+    const c=Object.hasOwn(COMPUTE,id)?COMPUTE[id]:null;
+    if(c&&patch.system!=null&&c.memory!=null){
+      Object.assign(v,{memory:c.memory,bw:c.bw,ram:systems[id]?'auto':c.ram});
     }
-    const ram=patch.ram??(id==='h200'||id==='b200'?v.ram:null);
-    if(ramIDs.includes(ram))Object.assign(v,{memory:MEM[ram].capacity,bw:MEM[ram].bw});
+    if(c&&(patch.system!=null||patch.precision!=null)){
+      const precision=patch.precision??c.defaultPrecision;
+      v.precision=precision;
+      v.peak=rate(precisionFor(id,precision))??'';
+    }
+    if(ramIDs.includes(patch.ram))Object.assign(v,{memory:MEM[patch.ram].capacity,bw:MEM[patch.ram].bw});
     if(flashIDs.includes(patch.offload)){
       Object.assign(v,{ssdBW:MEM[patch.offload].bw,randomBW:0,curve:''});
     }
     return {...v,...patch};
+  }
+  // Experiments written before compute precision still carry explicit numeric overrides.
+  function restoreInputs(defaults,input){
+    const system=input.system??defaults.system;
+    const precision=input.precision??COMPUTE[system]?.defaultPrecision;
+    const base=configure(defaults,{system,precision});
+    return Object.fromEntries(Object.keys(defaults).map(key=>[key,input[key]??base[key]]));
   }
   function effective(v){
     return {...v,peak:v.peak*(v.computeEff/100),bw:v.bw*(v.bwEff/100),computeEff:100,bwEff:100};
   }
   function roof(v){
     const compute=Object.hasOwn(COMPUTE,v.system)?v.system:'custom';
-    const memory=ramIDs.includes(v.ram)?v.ram:undefined;
+    const precision=v.precision??COMPUTE[compute].defaultPrecision;
+    const memory=ramIDs.includes(v.ram)?v.ram:COMPUTE[compute].ram||'lp5x6';
     const baseline=flashIDs.includes(v.offload)?v.offload:undefined;
-    return {compute,...(memory?{memory}:{}),...(baseline?{baseline}:{}),
+    return {compute,precision,memory,...(baseline?{baseline}:{}),
       bwEff:v.bwEff,computeEff:v.computeEff,
-      ...(MEM[memory]?.capacity===v.memory?{}:{capOverride:v.memory}),
-      ...(MEM[memory]?.bw===v.bw?{}:{bwOverride:v.bw}),
-      ...(COMPUTE[compute].peak===v.peak?{}:{peakOverride:v.peak})};
+      ...(MEM[memory].capacity===v.memory?{}:{capOverride:v.memory}),
+      ...(MEM[memory].bw===v.bw?{}:{bwOverride:v.bw}),
+      ...(rate(precisionFor(compute,precision))===v.peak||!(v.peak>0)?{}:{peakOverride:v.peak})};
   }
-  function fromRoof(state,original){
-    const c=COMPUTE[state.compute],m=MEM[state.memory],peak=state.peakOverride??c.peak;
-    if(!peak)return null;
-    const system=state.compute==='custom'&&Object.hasOwn(systems,original.system)&&Number(original.peak)===peak
-      ?original.system:state.compute;
-    const values={system,peak,computeEff:state.computeEff};
+  function fromRoof(state,original={}){
+    if(!Object.hasOwn(COMPUTE,state.compute)||!Object.hasOwn(MEM,state.memory))return null;
+    const m=MEM[state.memory],precision=state.precision??COMPUTE[state.compute].defaultPrecision;
+    if(!Object.hasOwn(formats,precision))return null;
+    const peak=state.peakOverride??rate(precisionFor(state.compute,precision));
+    if(!Number.isFinite(peak)||peak<=0)return null;
+    const legacy=state.compute==='custom'&&!state.precision&&Object.hasOwn(systems,original.system)&&Number(original.peak)===peak;
+    const system=legacy?original.system:state.compute;
+    const values={system,precision:legacy?COMPUTE[system].defaultPrecision:precision,peak,computeEff:state.computeEff};
     const memory=state.capOverride??m.capacity,bw=state.bwOverride??m.bw;
     if(m.family==='dram'){
-      const same=original.ram==='auto'&&state.capOverride!=null&&state.bwOverride!=null&&
-        memory===Number(original.memory)&&bw===Number(original.bw);
+      const same=original.ram==='auto'&&memory===Number(original.memory)&&bw===Number(original.bw);
       Object.assign(values,{ram:same?'auto':state.memory,memory,bw,bwEff:state.bwEff});
     }else{
       Object.assign(values,{offload:state.memory,ssdBW:bw*state.bwEff/100,randomBW:0,curve:''});
     }
     return values;
   }
-  return {MEM,COMPUTE,systems,names,ramIDs,flashIDs,mobile,unit,device,configure,effective,roof,fromRoof};
+  return {MEM,COMPUTE,systems,names,formats,precisionFor,rate,describe,sourceLink,precisionOptions,ramIDs,flashIDs,mobile,unit,device,configure,restoreInputs,effective,roof,fromRoof};
 })();
 if(typeof module!=='undefined')module.exports=Hardware;
 // END GENERATED HARDWARE
@@ -188,14 +300,17 @@ const MODEL_CATALOG = [
  {id:'glm',hidden:true,short:'GLM',name:'GLM-5.3 Flash',mainB:320,extraB:0,activeB:18,expertCount:288,k:8,expertPoolFraction:.95,kvBytes:32768,kvWindow:4096,lookupGB:0,color:'#f8bc79',desc:'320B backbone · Active 18B'}
 ];
 const MODELS = MODEL_CATALOG.filter(model=>!model.hidden);
-const DEFAULT = {memory:'lp5x6',baseline:'ufs5',compute:'qualcomm80',batch:8,bits:4,context:4096,promptTokens:1024,sweepPhase:'decode',bwEff:70,computeEff:35,routing:'independent',bwOverride:null,capOverride:null,peakOverride:null,selected:'qwen4'};
+const DEFAULT = {memory:'lp5x6',baseline:'ufs5',compute:'qualcomm80',precision:'int8',batch:8,bits:4,context:4096,promptTokens:1024,sweepPhase:'decode',bwEff:70,computeEff:35,routing:'independent',bwOverride:null,capOverride:null,peakOverride:null,selected:'qwen4'};
 let state={...DEFAULT};
 const $=q=>document.querySelector(q), $$=q=>[...document.querySelectorAll(q)];
 const fmt=(n,d=1)=>!Number.isFinite(n)?'—':n>=10000?Math.round(n).toLocaleString('en-US'):n>=100?Math.round(n).toLocaleString('en-US'):n>=10?n.toFixed(1):n>=1?n.toFixed(d):n>=.01?n.toFixed(2):n.toExponential(1);
 const escapeHTML=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[c]));
 const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
 function mprops(memKey=state.memory,baseline=false){let preset=MEM[memKey];return { ...preset, bw:!baseline&&memKey===state.memory&&state.bwOverride!=null?state.bwOverride:preset.bw, capacity:!baseline&&memKey===state.memory&&state.capOverride!=null?state.capOverride:preset.capacity};}
-function cprops(){return {...COMPUTE[state.compute],peak:state.peakOverride!=null?state.peakOverride:COMPUTE[state.compute].peak};}
+function cprops(){
+ const p=Hardware.precisionFor(state.compute,state.precision);
+ return {...COMPUTE[state.compute],...p,peak:state.peakOverride??Hardware.rate(p)};
+}
 function uniqueExpertCount(model,batch){const {expertCount:E,k}=model;if(state.routing==='same')return k;if(state.routing==='disjoint')return Math.min(E,k*batch);return E*(-Math.expm1(batch*Math.log1p(-k/E)));}
 // Solve shared + bank = main and shared + bank * k/E = active when both are specified.
 function expertPoolB(model){
@@ -247,10 +362,28 @@ function calcPrefill(model,memKey=state.memory,B=state.batch,baseline=false){
  return {model,m,c,B,N,tps,perReq:tps/B,memSec,computeSec,stepSec,ai:opG/bytesGB,bytesGB,opG,requiredGB,weightGB,kvCapacityGB,fits:requiredGB<=m.capacity,bottleneck:memSec>=computeSec?'MEMORY':'COMPUTE',effectiveBW,effectiveCompute,ridge:effectiveCompute*1000/effectiveBW,sharedB,unionB,phase:'prefill'};
 }
 function el(type,attrs={},html=''){const x=document.createElement(type);Object.entries(attrs).forEach(([k,v])=>x.setAttribute(k,v));x.innerHTML=html;return x;}
-function init(){const grid=$('#mem-grid');['flash','dram','hbf'].forEach((family)=>{const labels={flash:'01 / STORAGE & INTERCONNECT',dram:'02 / DRAM & HBM',hbf:'03 / HIGH BANDWIDTH FLASH'};grid.append(el('div',{class:'memory-group-label'},labels[family]));Object.entries(MEM).filter(([_,m])=>m.family===family).forEach(([key,m])=>{const b=el('button',{class:'mem-btn','data-mem':key,type:'button'},`<strong>${escapeHTML(m.name)}</strong><small>${fmt(m.bw)} GB/s · ${fmt(m.capacity,0)}GB</small>`);b.addEventListener('click',()=>{state.memory=key;state.bwOverride=null;state.capOverride=null;sync();render()});grid.append(b)})});
+function init(){const grid=$('#mem-grid');['flash','dram','hbf'].forEach((family)=>{const labels={flash:'01 / STORAGE & INTERCONNECT',dram:'02 / DRAM & HBM',hbf:'03 / HIGH BANDWIDTH FLASH'};grid.append(el('div',{class:'memory-group-label'},labels[family]));Object.entries(MEM).filter(([_,m])=>m.family===family&&!m.platform).forEach(([key,m])=>{const b=el('button',{class:'mem-btn','data-mem':key,type:'button'},`<strong>${escapeHTML(m.name)}</strong><small>${fmt(m.bw)} GB/s · ${fmt(m.capacity,0)}GB</small>`);b.addEventListener('click',()=>{state.memory=key;state.bwOverride=null;state.capOverride=null;sync();render()});grid.append(b)})});
  const cmp=$('#compute');let group='';Object.entries(COMPUTE).forEach(([key,c])=>{if(c.group!==group){group=c.group;cmp.append(el('optgroup',{label:group}))}cmp.lastChild.append(el('option',{value:key},escapeHTML(c.name)))});
  Object.entries(MEM).forEach(([key,m])=>$('#baseline').append(el('option',{value:key},escapeHTML(m.name))));
- $('#compute').addEventListener('change',e=>{state.compute=e.target.value;state.peakOverride=null;sync();render()});
+ for(const [key,m] of Object.entries(MEM))if(m.platform)$('#platform-memory').append(el('option',{value:key},escapeHTML(COMPUTE[m.platform].name+' · '+m.bw+' GB/s')));
+ $('#platform-memory').addEventListener('change',e=>{
+   state.memory=e.target.value;state.capOverride=null;state.bwOverride=null;sync();render();
+ });
+ for(const key of Object.keys(Hardware.formats))$('#compute-precision').append(el('option',{value:key}));
+ $('#compute').addEventListener('change',e=>{
+   state.compute=e.target.value;
+   const c=COMPUTE[state.compute];
+   state.precision=c.defaultPrecision;state.peakOverride=null;
+   if(c.ram){state.memory=c.ram;state.capOverride=null;state.bwOverride=null;}
+   else if(c.memory){state.memory='lp5x6';state.capOverride=c.memory;state.bwOverride=c.bw;}
+   console.debug('roofline.hardware',{compute:state.compute,precision:state.precision});
+   sync();render();
+ });
+ $('#compute-precision').addEventListener('change',e=>{
+   state.precision=e.target.value;state.peakOverride=null;
+   console.debug('roofline.precision',{compute:state.compute,precision:state.precision});
+   sync();render();
+ });
  $('#baseline').addEventListener('change',e=>{state.baseline=e.target.value;render()});
  $('#batch').addEventListener('input',e=>{state.batch=Number(e.target.value);render()});
  $$('#batch-buttons button').forEach(b=>b.addEventListener('click',()=>{state.batch=Number(b.dataset.batch);sync();render()}));
@@ -264,13 +397,20 @@ function init(){const grid=$('#mem-grid');['flash','dram','hbf'].forEach((family
  [['bw-override','bwOverride'],['cap-override','capOverride'],['peak-override','peakOverride']].forEach(([id,key])=>$('#'+id).addEventListener('input',e=>{const n=e.target.value===''?null:Number(e.target.value);if(n!==null&&(!Number.isFinite(n)||n<Number(e.target.min)||n>Number.MAX_SAFE_INTEGER))return;state[key]=n;render()}));
  $('#restore-presets').addEventListener('click',()=>{state.bwOverride=null;state.capOverride=null;state.peakOverride=null;sync();render()});
  $('#reset').addEventListener('click',()=>{state={...DEFAULT};sync();render()});
- $('#share').addEventListener('click',async()=>{const q=new URLSearchParams();Object.entries(state).filter(([k,v])=>k==='selected'||(DEFAULT[k]!==v&&v!==null)).forEach(([k,v])=>q.set(k,String(v)));const link=location.origin+location.pathname+(q.toString()?'?'+q:'');try{await navigator.clipboard.writeText(link);$('#status').textContent='설정 URL을 클립보드에 복사했습니다'}catch(e){prompt('설정 URL',link)}});
+ $('#share').addEventListener('click',async()=>{const q=new URLSearchParams();Object.entries(state).filter(([k,v])=>k==='selected'||k==='precision'||k==='memory'||(DEFAULT[k]!==v&&v!==null)).forEach(([k,v])=>q.set(k,String(v)));const link=location.origin+location.pathname+(q.toString()?'?'+q:'');try{await navigator.clipboard.writeText(link);$('#status').textContent='설정 URL을 클립보드에 복사했습니다'}catch(e){prompt('설정 URL',link)}});
  $('#export').addEventListener('click',()=>{let svg=$('#roofline').cloneNode(true);svg.setAttribute('xmlns','http://www.w3.org/2000/svg');svg.setAttribute('width','900');svg.setAttribute('height','340');let data=new XMLSerializer().serializeToString(svg);const url=URL.createObjectURL(new Blob([data],{type:'image/svg+xml;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='roofline-decode-memory-compute.svg';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)});
  const p=new URLSearchParams(location.search);Object.keys(DEFAULT).forEach(k=>{if(!p.has(k))return;let v=p.get(k);if(['batch','bits','context','promptTokens','bwEff','computeEff','bwOverride','capOverride','peakOverride'].includes(k))v=Number(v);if(k==='memory'&&!Object.hasOwn(MEM,v))return;if(k==='baseline'&&!Object.hasOwn(MEM,v))return;if(k==='compute'&&!Object.hasOwn(COMPUTE,v))return;if(k==='selected'&&!MODELS.some(m=>m.id===v))return;if(typeof DEFAULT[k]==='number'&&!Number.isSafeInteger(v))return;
  if(k==='context'&&![4096,32768,131072,262144].includes(v))return;
  const minimum={bwOverride:0.1,capOverride:1,peakOverride:0.01};
  if(Object.hasOwn(minimum,k)&&(!Number.isFinite(v)||v<minimum[k]||v>Number.MAX_SAFE_INTEGER))return;
  state[k]=v});
+ // Earlier Lab links encoded the four system presets as a custom accelerator.
+ if(state.compute==='custom'&&!p.has('precision')&&p.has('fromLab')){
+   const source=new URLSearchParams(p.get('fromLab')),system=source.get('system');
+   if(Object.hasOwn(Hardware.systems,system)&&state.peakOverride===Number(source.get('peak')))state.compute=system;
+ }
+ if(!Object.hasOwn(Hardware.formats,p.get('precision')))state.precision=COMPUTE[state.compute].defaultPrecision;
+ if(!p.has('memory')&&p.has('compute')&&COMPUTE[state.compute].servingId&&state.compute!=='qualcomm80'&&!p.has('fromLab'))state.memory=COMPUTE[state.compute].ram;
  state.batch=clamp(state.batch,1,128);state.bwEff=clamp(state.bwEff,10,100);state.computeEff=clamp(state.computeEff,5,100);if(![4,8,16].includes(state.bits))state.bits=4;if(!['independent','same','disjoint'].includes(state.routing))state.routing='independent';if(![128,512,1024,4096,8192].includes(state.promptTokens))state.promptTokens=1024;if(!['decode','prefill'].includes(state.sweepPhase))state.sweepPhase='decode';
  if(p.has('fromLab')){
    const link=$('#back-lab');link.href='../?'+new URLSearchParams(p.get('fromLab'));link.textContent='Inference Lab · 원래 실험 복원';
@@ -289,7 +429,11 @@ function init(){const grid=$('#mem-grid');['flash','dram','hbf'].forEach((family
  }
  sync();render();
 }
-function sync(){$('#compute').value=state.compute;$('#baseline').value=state.baseline;$('#batch').value=state.batch;$('#context').value=state.context;$('#prompt').value=state.promptTokens;$('#sweep-phase').value=state.sweepPhase;$('#bw-eff').value=state.bwEff;$('#compute-eff').value=state.computeEff;$('#routing').value=state.routing;$('#bw-override').value=state.bwOverride??'';$('#cap-override').value=state.capOverride??'';$('#peak-override').value=state.peakOverride??'';$$('#precision button').forEach(b=>b.classList.toggle('active',Number(b.dataset.bits)===state.bits));}
+function sync(){
+ $('#platform-memory').value=MEM[state.memory].platform?state.memory:'';
+ Hardware.precisionOptions($('#compute-precision'),state.compute);
+ $('#compute-precision').value=state.precision;
+ $('#compute').value=state.compute;$('#baseline').value=state.baseline;$('#batch').value=state.batch;$('#context').value=state.context;$('#prompt').value=state.promptTokens;$('#sweep-phase').value=state.sweepPhase;$('#bw-eff').value=state.bwEff;$('#compute-eff').value=state.computeEff;$('#routing').value=state.routing;$('#bw-override').value=state.bwOverride??'';$('#cap-override').value=state.capOverride??'';$('#peak-override').value=state.peakOverride??'';$$('#precision button').forEach(b=>b.classList.toggle('active',Number(b.dataset.bits)===state.bits));}
 function updateLabLink(){
  const link=$('#apply-hardware');
  const q=new URLSearchParams(new URLSearchParams(location.search).get('fromLab')||'');
@@ -304,19 +448,25 @@ function updateLabLink(){
  link.href='../?'+q;
  link.textContent=values.offload?'Inference Lab에 연산·오프로딩 적용':'Inference Lab에 연산·메모리 적용';
 }
-function render(){updateLabLink();const m=mprops(),c=cprops();$$('#mem-grid .mem-btn').forEach(b=>b.classList.toggle('selected',b.dataset.mem===state.memory));$('#mem-kind').textContent=m.kind;$('#memory-notes').textContent=m.note;$('#compute-note').textContent=c.note;$('#batch-out').textContent='B'+state.batch;$('#bw-eff-out').textContent=state.bwEff+'%';$('#compute-eff-out').textContent=state.computeEff+'%';
+function render(){updateLabLink();const m=mprops(),c=cprops();$$('#mem-grid .mem-btn').forEach(b=>b.classList.toggle('selected',b.dataset.mem===state.memory));$('#mem-kind').textContent=m.kind;$('#memory-notes').textContent=m.note;$('#compute-note').textContent=c.note;
+ $('#compute-trust').textContent=Hardware.describe(state.compute,state.precision,c.peak);
+ Hardware.sourceLink($('#compute-source'),c.source,c.sourceUrl);
+ $$('[data-unit]').forEach(n=>n.textContent=c.unit);
+ if(!c.peak)$('#peak-override').closest('details').open=true;
+ $('#batch-out').textContent='B'+state.batch;$('#bw-eff-out').textContent=state.bwEff+'%';$('#compute-eff-out').textContent=state.computeEff+'%';
   const metrics=MODELS.map(x=>calc(x)),prefills=MODELS.map(x=>calcPrefill(x));
   $('#results').innerHTML=metrics.map((r,i)=>{const p=prefills[i];return `<button class="result ${state.selected===r.model.id?'active':''}" style="--c:${r.model.color}" data-model="${r.model.id}" aria-pressed="${state.selected===r.model.id}"><div class="result-name"><span class="dot"></span>${escapeHTML(r.model.name)}${r.model.id===DEFAULT.selected?'<span class="badge">Main model</span>':''}</div><div class="result-meta">${escapeHTML(r.model.desc)}</div><div class="result-pair"><div class="result-kpi"><label>PREFILL · INPUT</label><strong>${fmt(p.tps)}</strong><small>tok/s · B${state.batch} · ${state.promptTokens} tokens</small></div><div class="result-kpi"><label>DECODE · OUTPUT</label><strong>${fmt(r.tps)}</strong><small>tok/s · B${state.batch}</small></div></div><div class="result-foot"><span class="result-status ${!r.fits||!p.fits?'warn':'good'}">${!Number.isFinite(r.tps)?'컴퓨트 수치 필요':r.fits&&p.fits?'용량 충족':'용량 초과 · 가정치'}</span><span class="result-secondary">Prefill ${fmt(p.stepSec)}s · TPOT ${fmt(r.stepSec*1000)}ms</span></div></button>`}).join('');
   $$('#results .result').forEach(b=>b.addEventListener('click',()=>{state.selected=b.dataset.model;render()}));
  $('#model-body').innerHTML=metrics.map((decode,i)=>prefills[i].requiredGB>decode.requiredGB?prefills[i]:decode).map(r=>`<tr><td><span class="model-dot" style="background:${r.model.color}"></span>${r.model.short}</td><td>${r.model.mainB+r.model.extraB}B</td><td>${r.model.activeB}B</td><td>${fmt(r.requiredGB)} GB</td><td><span class="fitflag ${r.fits?'yes':'no'}">${r.fits?'충족':'초과'}</span></td></tr>`).join('');
- $('#metric-bw').textContent=fmt(m.bw*state.bwEff/100);$('#metric-peak').textContent=fmt(c.peak*state.computeEff/100);$('#metric-ridge').textContent=fmt(c.peak*state.computeEff/100*1000/(m.bw*state.bwEff/100));
+ $('#metric-bw').textContent=fmt(m.bw*state.bwEff/100);$('#metric-peak').textContent=c.peak?Number((c.peak*state.computeEff/100).toPrecision(6)).toLocaleString('en-US',{maximumFractionDigits:6}):'—';
+ $('#metric-ridge').textContent=c.peak?fmt(c.peak*state.computeEff/100*1000/(m.bw*state.bwEff/100)):'—';
  $('#sweep-name').textContent=MODELS.find(x=>x.id===state.selected).name;
  const picked=metrics.find(x=>x.model.id===state.selected),base=calc(picked.model,state.baseline,state.batch,true);const ratio=picked.tps/base.tps;
- $('#roofline-note').innerHTML=Number.isFinite(ratio)?`기준 ${escapeHTML(MEM[state.baseline].name)} 대비 현재 <strong>${escapeHTML(m.name)}</strong> <strong>${fmt(ratio)}×</strong> throughput`:'공개 TOPS 미확인 · 값을 입력하세요';
+ $('#roofline-note').innerHTML=Number.isFinite(ratio)?`기준 ${escapeHTML(MEM[state.baseline].name)} 대비 현재 <strong>${escapeHTML(m.name)}</strong> <strong>${fmt(ratio)}×</strong> throughput`:'미공개(수동 입력) · Peak를 입력하세요';
  $('#insight').innerHTML=insightFor(picked,base);
-  renderRoofPhase(metrics,'decode');renderRoofPhase(prefills,'prefill');renderSweep(picked.model);$('#status').textContent=c.peak===0?'공개 TOPS 미확인. 고급 설정에서 피크 값을 입력하세요.':`${m.name} × ${c.name} · Batch ${state.batch} · ${state.bits}-bit`;
+  renderRoofPhase(metrics,'decode');renderRoofPhase(prefills,'prefill');renderSweep(picked.model);$('#status').textContent=!c.peak?'미공개(수동 입력). 고급 설정에서 피크 값을 입력하세요.':`${m.name} × ${c.name} · Batch ${state.batch} · ${state.bits}-bit`;
 }
-function insightFor(r,base){if(!Number.isFinite(r.tps))return 'Jalapeño / Custom Compute의 공식 연산 피크가 비어 있습니다. “고급 설정”에서 유효한 TOPS를 직접 입력하면 비교 결과가 계산됩니다.';const ratio=r.tps/base.tps;let s=`선택 모델 <b style="color:${r.model.color}">${r.model.name}</b>의 연산 집약도는 <b>${fmt(r.ai)} OP/Byte</b>입니다. 현재 유효 Ridge는 <b>${fmt(r.ridge)} OP/Byte</b>이고, <b style="color:${r.bottleneck==='MEMORY'?'#83e4ba':'#ffc075'}">${r.bottleneck==='MEMORY'?'Memory-bound':'Compute-bound'}</b> 구간입니다.`;if(!r.fits)s+=` <span style="color:var(--amber)">필요 용량 ${fmt(r.requiredGB)}GB가 설정 계층 용량 ${fmt(r.m.capacity)}GB를 초과하므로, ${fmt(r.tps)} tok/s는 실행 가능한 수치가 아닙니다.</span>`;if(r.m.family==='flash'||r.m.family==='hbf')s+=' Storage 경로는 가상의 Weight streaming 상한이며 스토리지 random I/O, DMA, double-buffer, 미스율을 생략합니다.';if(ratio>0&&Number.isFinite(ratio))s+=` 비교 계층 대비 throughput ratio는 <b>${fmt(ratio)}×</b>입니다.`;return s}
+function insightFor(r,base){if(!Number.isFinite(r.tps))return '연산 피크가 비어 있습니다. “고급 설정”에서 유효한 Peak를 직접 입력하면 비교 결과가 계산됩니다.';const ratio=r.tps/base.tps;let s=`선택 모델 <b style="color:${r.model.color}">${r.model.name}</b>의 연산 집약도는 <b>${fmt(r.ai)} OP/Byte</b>입니다. 현재 유효 Ridge는 <b>${fmt(r.ridge)} OP/Byte</b>이고, <b style="color:${r.bottleneck==='MEMORY'?'#83e4ba':'#ffc075'}">${r.bottleneck==='MEMORY'?'Memory-bound':'Compute-bound'}</b> 구간입니다.`;if(!r.fits)s+=` <span style="color:var(--amber)">필요 용량 ${fmt(r.requiredGB)}GB가 설정 계층 용량 ${fmt(r.m.capacity)}GB를 초과하므로, ${fmt(r.tps)} tok/s는 실행 가능한 수치가 아닙니다.</span>`;if(r.m.family==='flash'||r.m.family==='hbf')s+=' Storage 경로는 가상의 Weight streaming 상한이며 스토리지 random I/O, DMA, double-buffer, 미스율을 생략합니다.';if(ratio>0&&Number.isFinite(ratio))s+=` 비교 계층 대비 throughput ratio는 <b>${fmt(ratio)}×</b>입니다.`;return s}
 function logmap(v,min,max,begin,length){return begin+(Math.log10(v)-Math.log10(min))/(Math.log10(max)-Math.log10(min))*length}
 function svgEl(name,attrs={},txt){const x=document.createElementNS('http://www.w3.org/2000/svg',name);for(const [k,v]of Object.entries(attrs))x.setAttribute(k,v);if(txt!=null)x.textContent=txt;return x}
 function draw(svg,name,attrs,txt){const el=svgEl(name,attrs,txt);svg.appendChild(el);return el}
@@ -345,7 +495,7 @@ function renderRoofPhase(data,phase){
  draw(svg,'rect',{x:L,y:T,width:Math.max(0,ridgeX-L),height:h,fill:'#14363d',opacity:.18});
  [1,10,100,1000,10000,100000].forEach(v=>{const x=X(v);draw(svg,'line',{x1:x,y1:T,x2:x,y2:T+h,stroke:'#294051','stroke-width':.7,'stroke-dasharray':'2 7'});draw(svg,'text',{x,y:H-19,fill:'#7995ab','font-size':11,'text-anchor':'middle'},v===100000?'100K':v===10000?'10K':String(v))});
  [0.001,.01,.1,1,10,100,1000,10000].filter(v=>v>=y0&&v<=y1).forEach(v=>{const y=Y(v);draw(svg,'line',{x1:L,y1:y,x2:L+w,y2:y,stroke:'#294051','stroke-width':.7,'stroke-dasharray':'2 7'});draw(svg,'text',{x:L-9,y:y+4,fill:'#7995ab','font-size':11,'text-anchor':'end'},v<1?v.toFixed(v<.01?3:v<.1?2:1):fmt(v,0))});
- draw(svg,'text',{x:L,y:17,fill:'#aac8d9','font-size':11,'font-weight':600},(isPrefill?'PREFILL':'DECODE')+' · achieved TOPS');
+ draw(svg,'text',{x:L,y:17,fill:'#aac8d9','font-size':11,'font-weight':600},(isPrefill?'PREFILL':'DECODE')+' · achieved '+c.unit);
  draw(svg,'text',{x:W/2,y:H-3,fill:'#86a8ba','font-size':11,'text-anchor':'middle'},'Arithmetic intensity · operations/Byte (log)');
  if(ep>0){const path=bw=>{let s='';for(let i=0;i<=180;i++){const ai=xx0*Math.pow(xx1/xx0,i/180),py=Math.min(ep,ai*bw/1000);s+=(i===0?'M':'L')+X(ai).toFixed(2)+' '+Y(Math.max(y0,py)).toFixed(2)+' '}return s};
   draw(svg,'path',{d:path(baseBW),fill:'none',stroke:'#8594a9','stroke-width':2.1,'stroke-dasharray':'8 7',opacity:.78});
@@ -367,7 +517,7 @@ function renderRoofPhase(data,phase){
    target.addEventListener('click',()=>{state.selected=r.model.id;render()});target.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();state.selected=r.model.id;render()}});
   });
  }
- if(ep===0)draw(svg,'text',{x:W/2,y:170,fill:'#c8dce9','font-size':16,'text-anchor':'middle'},'Compute 피크 미공개 — 수동 TOPS를 입력하세요');
+ if(ep===0)draw(svg,'text',{x:W/2,y:170,fill:'#c8dce9','font-size':16,'text-anchor':'middle'},'미공개(수동 입력) · Peak ('+c.unit+')를 입력하세요');
  const legend=$(isPrefill?'#prefill-legend':'#decode-legend');
  legend.innerHTML=data.map(r=>`<button type="button" style="--c:${r.model.color}" class="${state.selected===r.model.id?'active':''}" data-model="${r.model.id}" aria-label="${r.model.name} 선택"><span class="legend-name">● ${escapeHTML(r.model.name)}</span><span class="legend-value">${fmt(r.tps)} tok/s</span><span class="legend-ai">AI ${fmt(r.ai)} OP/B · ${r.bottleneck}-bound</span></button>`).join('');
  legend.querySelectorAll('button').forEach(b=>b.addEventListener('click',()=>{state.selected=b.dataset.model;render()}));
@@ -384,7 +534,7 @@ function renderSweep(model){const svg=$('#sweep-chart');svg.replaceChildren();co
  const ratios=[current.tps,base.tps].filter(Number.isFinite);const max=Math.max(...ratios,1);
  let host=$('#sweep-chart').parentElement;let cmp=host.querySelector('.tps-compare');if(!cmp){cmp=el('div',{class:'tps-compare',id:'tps-comparison'});host.appendChild(cmp)}
  const gain=Number.isFinite(current.tps/base.tps)?(current.tps/base.tps):NaN;
- cmp.innerHTML=`<div class="compare-bars"><div class="barrow"><span>현재 ${escapeHTML(mprops().name)}</span><div class="bartrack"><div class="barfill" style="width:${clamp(current.tps/max*100,0,100)}%"></div></div><strong>${fmt(current.tps)} TPS</strong></div><div class="barrow"><span>비교 ${escapeHTML(MEM[state.baseline].name)}</span><div class="bartrack"><div class="barfill base" style="width:${clamp(base.tps/max*100,0,100)}%"></div></div><strong>${fmt(base.tps)} TPS</strong></div></div><div class="gain"><strong>${fmt(gain)}×</strong><small>throughput ratio</small></div>`;
+ cmp.innerHTML=`<div class="compare-bars"><div class="barrow"><span>현재 ${escapeHTML(mprops().name)}</span><div class="bartrack"><div class="barfill" style="width:${clamp((current.tps||0)/max*100,0,100)}%"></div></div><strong>${fmt(current.tps)} TPS</strong></div><div class="barrow"><span>비교 ${escapeHTML(MEM[state.baseline].name)}</span><div class="bartrack"><div class="barfill base" style="width:${clamp((base.tps||0)/max*100,0,100)}%"></div></div><strong>${fmt(base.tps)} TPS</strong></div></div><div class="gain"><strong>${fmt(gain)}×</strong><small>throughput ratio</small></div>`;
 }
 window.RooflineLab={MEM,COMPUTE,MODELS,DEFAULT,calc,calcPrefill,spreadMarkers,getState:()=>({...state})};
 init();

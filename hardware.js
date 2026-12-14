@@ -14,33 +14,128 @@ const MEM = {
  hbf1:{name:'HBF · Grade 1',family:'hbf',bw:384,capacity:512,kind:'FLASH · UCIe',note:'OCP HBF Grade 1: 최대 0.384 TB/s / Cube. 상용화·실효 BW는 별도.',source:'OCP HBF draft 2026'},
  hbf3:{name:'HBF · Grade 3',family:'hbf',bw:3072,capacity:512,kind:'FLASH · UCIe',note:'OCP HBF Grade 3: 최대 3.072 TB/s / Cube. NAND 지연·페이지 패턴 주의.',source:'OCP HBF draft 2026'}
 };
-const COMPUTE = {
- qualcomm80:{name:'Qualcomm Snapdragon X2 Elite · Hexagon',peak:80,prec:'INT8 TOPS',note:'80 TOPS (X2 Elite 제품군 공개값); 선택 메모리와 실물 결합을 뜻하지 않음.',source:'Qualcomm',group:'Qualcomm NPU'},
- qualcomm45:{name:'Qualcomm Snapdragon X Elite · Hexagon',peak:45,prec:'INT8 TOPS',note:'45 TOPS (X Elite). LLM decode 전용 실측 아님.',source:'Qualcomm',group:'Qualcomm NPU'},
- mtk48:{name:'MediaTek Genio 1200 · AI NPU',peak:4.8,prec:'INT8-class TOPS',note:'MediaTek 공식 최대 AI acceleration 4.8 TOPS, LLM 실측 아님.',source:'MediaTek',group:'MediaTek NPU'},
- mtk40:{name:'MediaTek Genio 700 · AI NPU',peak:4.0,prec:'INT8-class TOPS',note:'MediaTek 공식 최대 AI acceleration 4.0 TOPS.',source:'MediaTek',group:'MediaTek NPU'},
- h200:{name:'NVIDIA H200 SXM · 1 GPU',peak:989.5,prec:'BF16 dense TFLOPS',note:'NVIDIA BF16 sparse 1,979 TFLOPS ÷2 = 989.5 dense (단일 GPU).',source:'NVIDIA',group:'NVIDIA GPU'},
- b200:{name:'NVIDIA B200 SXM · 1 GPU',peak:2250,prec:'BF16 dense TFLOPS',note:'NVIDIA BF16 4.5 PFLOPS sparse ÷2 = 2.25 PFLOPS dense (단일 GPU).',source:'NVIDIA',group:'NVIDIA GPU'},
- tpu6:{name:'Google TPU v6e · 1 chip',peak:918,prec:'BF16 TFLOPS',note:'Google Cloud 공식 BF16 peak per chip 918 TFLOPS.',source:'Google Cloud',group:'Google TPU'},
- tpu7:{name:'Google TPU7x Ironwood · 1 chip',peak:2307,prec:'BF16 TFLOPS',note:'Google Cloud 공식 BF16 peak per chip 2,307 TFLOPS.',source:'Google Cloud',group:'Google TPU'},
- jalapeno:{name:'OpenAI / Broadcom Jalapeño · 수동 값',peak:0,prec:'수치 미공개',note:'Jalapeño는 공식 발표되었지만 공개 검증 가능한 TOPS 수치를 이 모델에 넣지 않았음. 고급 설정에서 수동 입력 필요.',source:'OpenAI / Broadcom',group:'OpenAI'},
- custom:{name:'Custom accelerator · 수동 값',peak:0,prec:'USER INPUT',note:'고급 설정에서 Compute peak TOPS를 직접 입력하세요.',source:'user',group:'Custom'}
-};
-  const systems = {
-    halo: { name: 'AMD Strix Halo', memory: 128, bw: 256, peak: 60 },
-    spark: { name: 'NVIDIA DGX Spark', memory: 128, bw: 273, peak: 100 },
-    edge: { name: 'Mobile · 16 GB', memory: 16, bw: 85, peak: 45 },
-    large: { name: 'Unified · 512 GB', memory: 512, bw: 800, peak: 120 },
-  };
-  const names = {
-    qualcomm80:'Snapdragon X2 Elite',qualcomm45:'Snapdragon X Elite',
-    mtk48:'Genio 1200',mtk40:'Genio 700',h200:'NVIDIA H200 SXM',b200:'NVIDIA B200 SXM',
-    tpu6:'Google TPU v6e',tpu7:'TPU7x Ironwood',jalapeno:'Jalapeño',custom:'Custom · Unified'
-  };
+  const formats={fp16:'FP16 / BF16',fp8:'FP8',int8:'INT8',int4:'INT4 / FP4'};
+  const COMPUTE={}, names={}, systems={};
+  const ai='AI PC', phone='Mobile AP', workstation='Workstation / Edge';
+  const qualcomm='https://www.qualcomm.com/laptops/products/snapdragon-x2-elite';
+  const snapdragon='https://www.qualcomm.com/products/mobile/snapdragon/smartphones/snapdragon-8-series-mobile-platforms/';
+  const amd='https://www.amd.com/en/products/graphics/workstations/';
+  const nvidia='https://www.nvidia.com/en-us/';
+  // Specify dense and sparse independently. No precision inherits a rate from another.
+  function add(id,name,group,source,sourceUrl,defaultPrecision,rates,note,memory,bw,bus,servingId){
+    const platform=Boolean(servingId), estimated=group===phone;
+    const confidence=estimated?'third-party':'official';
+    const precisions={};
+    for(const key of Object.keys(formats)){
+      const [value=null,sparsePeak=null,detail=note]=rates[key]||[];
+      const modelPeak=group==='Systems'?value:null;
+      const peak=modelPeak===null?value:null;
+      const fp4=key==='int4'&&source.startsWith('NVIDIA')&&peak!=null;
+      const unit=key.startsWith('fp')||fp4?'TFLOPS':'TOPS';
+      const label=fp4?'FP4':key==='int4'&&peak?'INT4':formats[key];
+      precisions[key]={peak,modelPeak,unit,label,mode:'dense',sparsePeak,source,sourceUrl,
+        confidence:peak==null?'unknown':confidence,
+        note:value==null?'미공개(수동 입력) · 이 정밀도의 Peak를 직접 입력하세요.':detail};
+    }
+    const p=precisions[defaultPrecision];
+    const ram=platform?'ram-'+id:id==='h200'?'hbm':id==='b200'?'hbmB':undefined;
+    if(platform)MEM[ram]={name:bus+' · '+memory+' GB',family:'dram',kind:'ON-DEVICE · '+bus,
+      capacity:memory,bw,source,sourceUrl,confidence,platform:id,
+      note:name+' · '+bus+' · '+memory+' GB / '+bw+' GB/s'+(estimated?' · 제3자 추정치':'')};
+    names[id]=name;
+    COMPUTE[id]={name,group,source,sourceUrl,defaultPrecision,precisions,ram,servingId,
+      peak:rate(p),prec:p.label+' '+p.unit,note,confidence:p.confidence,
+      memory:memory??MEM[ram]?.capacity,bw:bw??MEM[ram]?.bw};
+    if(['halo','spark','edge','large'].includes(id))systems[id]={name,memory,bw,peak:rate(p)};
+  }
+  add('x2extreme','Snapdragon X2 Elite Extreme',ai,'Qualcomm',qualcomm,'int8',{int8:[80]},
+    'Hexagon NPU · LPDDR5X-9523',64,228,'LPDDR5X 192-bit','snapdragon-x2-elite-extreme');
+  add('qualcomm80','Snapdragon X2 Elite',ai,'Qualcomm',qualcomm,'int8',{int8:[80]},
+    'Hexagon NPU · LPDDR5X-9523',64,152,'LPDDR5X 128-bit','snapdragon-x2-elite');
+  add('halo','AMD Ryzen AI Max+ 395 · Strix Halo',ai,'AMD',
+    'https://www.amd.com/en/products/processors/desktops/ryzen/ryzen-ai-halo/ryzen-ai-max-plus-395.html',
+    'fp16',{fp16:[60],int8:[50,null,'XDNA 2 NPU · 플랫폼 합산 수치 제외']},
+    'Radeon 8060S · FP16 · 40 CU',128,256,'LPDDR5X 256-bit','amd-ryzen-ai-max-plus-395');
+  add('panther','Intel Core Ultra Series 3 (Panther Lake)',ai,'Intel',
+    'https://www.intel.com/content/www/us/en/products/details/processors/core-ultra.html','int8',{int8:[120]},
+    'Arc Xe3 XMX GPU · 대역폭은 9600 MT/s × 128-bit 기준',64,153.6,'LPDDR5X 128-bit','intel-panther-lake');
+  add('lunar','Intel Core Ultra Series 2 (Lunar Lake)',ai,'Intel',
+    'https://www.intel.com/content/www/us/en/products/details/processors/core-ultra/series-2.html','int8',{int8:[67]},
+    '288V Arc Xe2 XMX GPU · 대역폭은 8533 MT/s × 128-bit 기준',32,136.5,'LPDDR5X 128-bit','intel-lunar-lake');
+  add('m5max','Apple M5 Max (128 GB)',ai,'Apple','https://support.apple.com/en-us/126318',
+    'fp16',{},'40-core GPU · Neural Engine · Peak 미공개',128,614,'LPDDR5X','apple-macbook-pro-m5-max-128');
+
+  add('sm8850','Snapdragon 8 Elite Gen 5',phone,'Qualcomm',snapdragon+'snapdragon-8-elite-gen-5',
+    'int8',{int8:[89.4]},'Hexagon NPU · 공식 자료는 세대 간 개선율만 공개',16,84.8,'LPDDR5X 64-bit','snapdragon-8-elite-gen-5');
+  add('sm8750','Snapdragon 8 Elite',phone,'Qualcomm',snapdragon+'snapdragon-8-elite-mobile-platform',
+    'int8',{int8:[65.25]},'Hexagon NPU · 공식 자료는 세대 간 개선율만 공개',16,84.8,'LPDDR5X 64-bit','snapdragon-8-elite');
+  add('dimensity9500','MediaTek Dimensity 9500',phone,'MediaTek','https://www.mediatek.com/products/smartphones/mediatek-dimensity-9500',
+    'int8',{int8:[100]},'NPU 990 · 공식 자료는 구조와 세대 간 개선율만 공개',16,85.3,'LPDDR5X 64-bit','mediatek-dimensity-9500');
+  add('a19pro','Apple A19 Pro',phone,'Apple','https://www.apple.com/iphone-17-pro/specs/',
+    'int8',{int8:[35]},'iPhone 17 Pro · 16-core Neural Engine · 공식 Peak 미공개',12,75.8,'LPDDR5X-9600','apple-a19-pro');
+
+  add('m3ultra','Apple M3 Ultra (512 GB)',workstation,'Apple','https://support.apple.com/en-us/122211',
+    'fp16',{},'80-core GPU · Neural Engine · Peak 미공개',512,819,'LPDDR5','apple-mac-studio-m3-ultra-512');
+  add('spark','NVIDIA DGX Spark (GB10)',workstation,'NVIDIA',nvidia+'products/workstations/dgx-spark/',
+    'int4',{int4:[500,1000]},'GB10 · FP4 Tensor',128,273,'LPDDR5X 256-bit','nvidia-dgx-spark-128');
+  add('rtx5090','NVIDIA GeForce RTX 5090 (32 GB)',workstation,'NVIDIA RTX Blackwell Whitepaper, Appendix A',
+    nvidia+'geforce/graphics-cards/50-series/rtx-5090/','fp16',
+    {fp16:[209.5,419],fp8:[419,838],int8:[838,1676,'Tensor · INT32 누적'],int4:[1676,3352,'FP4 Tensor']},
+    'Tensor · FP32 누적',32,1792,'GDDR7 512-bit','nvidia-rtx-5090-32');
+  add('rtxpro6000','NVIDIA RTX PRO 6000 Blackwell Workstation (96 GB)',workstation,'NVIDIA',
+    nvidia+'products/workstations/professional-desktop-gpus/rtx-pro-6000/','int4',{int4:[2000,4000]},
+    'Workstation Edition · FP4 Tensor',96,1792,'GDDR7 ECC','nvidia-rtx-pro-6000-96');
+  add('r9700','AMD Radeon AI PRO R9700 (32 GB)',workstation,'AMD',amd+'radeon-ai-pro/ai-9000-series/amd-radeon-ai-pro-r9700.html',
+    'fp16',{fp16:[191,383],fp8:[383,766],int8:[383,766],int4:[766,1531]},'RDNA 4 Matrix',32,640,'GDDR6 256-bit','amd-radeon-ai-pro-r9700-32');
+  add('w7900','AMD Radeon PRO W7900 (48 GB)',workstation,'AMD',amd+'radeon-pro/w7900.html',
+    'fp16',{fp16:[123],int8:[123],int4:[245]},'RDNA 3 Matrix',48,864,'GDDR6 ECC','amd-radeon-pro-w7900-48');
+  add('thor','NVIDIA Jetson AGX Thor (128 GB)',workstation,'NVIDIA DS-11945-001',nvidia+'autonomous-machines/embedded-systems/jetson-thor/',
+    'int4',{fp16:[258.5,517],fp8:[517,1035],int8:[517.5,1035],int4:[1035,2070]},'Jetson T5000 · MAXN 130W',128,273,'LPDDR5X 256-bit','nvidia-jetson-agx-thor-128');
+
+  add('edge','Mobile · 16 GB','Systems','Lab model',null,'int8',{int8:[45]},'기존 가상 시스템 가정',16,85);
+  add('large','Unified · 512 GB','Systems','Lab model',null,'int8',{int8:[120]},'기존 가상 시스템 가정',512,800);
+  add('qualcomm45','Snapdragon X Elite','Qualcomm NPU','Qualcomm','https://www.qualcomm.com/laptops/products/snapdragon-x-elite','int8',{int8:[45]},'Hexagon NPU');
+  add('mtk48','Genio 1200','MediaTek NPU','MediaTek','https://www.mediatek.com/iot/products/genio-1200','int8',{int8:[4.8]},'INT8-class AI acceleration');
+  add('mtk40','Genio 700','MediaTek NPU','MediaTek','https://www.mediatek.com/iot/products/genio-700','int8',{int8:[4]},'INT8-class AI acceleration');
+  add('h200','NVIDIA H200 SXM','NVIDIA GPU','NVIDIA',nvidia+'data-center/h200/','fp16',
+    {fp16:[989.5,1979],fp8:[1979,3958],int8:[1979,3958]},'H200 SXM · 1 GPU');
+  add('b200','NVIDIA B200 SXM','NVIDIA GPU','NVIDIA',nvidia+'data-center/technologies/blackwell-architecture/','fp16',
+    {fp16:[2250,4500],fp8:[4500,9000],int8:[4500,9000],int4:[9000,18000]},'B200 SXM · 1 GPU');
+  add('tpu6','Google TPU v6e','Google TPU','Google Cloud','https://cloud.google.com/tpu/docs/v6e','fp16',{fp16:[918]},'BF16 · 1 chip');
+  add('tpu7','TPU7x Ironwood','Google TPU','Google Cloud','https://cloud.google.com/tpu/docs/tpu7x','fp16',{fp16:[2307]},'BF16 · 1 chip');
+  add('jalapeno','Jalapeño','OpenAI','OpenAI / Broadcom',null,'int8',{},'Peak 미공개');
+  add('custom','Custom · Unified','Custom','User input',null,'int8',{},'사용자 입력');
+
   const ramIDs=Object.keys(MEM).filter(k=>MEM[k].family==='dram');
   const flashIDs=Object.keys(MEM).filter(k=>MEM[k].family!=='dram');
-  const mobile=id=>id==='edge'||COMPUTE[id]?.group?.endsWith('NPU');
-  const unit=v=>COMPUTE[v.system]?.prec.includes('TFLOPS')?'TFLOPS':'TOPS';
+  const mobile=id=>id==='edge'||id==='qualcomm80'||COMPUTE[id]?.group===phone||COMPUTE[id]?.group?.endsWith('NPU');
+  // Only the two legacy, hypothetical systems have explicit model assumptions.
+  function rate(p){return p.peak??p.modelPeak;}
+  function precisionFor(system,key){
+    const c=Object.hasOwn(COMPUTE,system)?COMPUTE[system]:COMPUTE.custom;
+    return c.precisions[Object.hasOwn(formats,key)?key:c.defaultPrecision];
+  }
+  const unit=v=>precisionFor(v.system,v.precision).unit;
+  function describe(system,key,peak){
+    const p=precisionFor(system,key);
+    const warning=COMPUTE[system]?.group===phone?'제3자 추정치 (third-party) · 벤더는 절대 TOPS를 공개하지 않았습니다. 메모리와 INT8 Peak는 추정값입니다.':'';
+    const manual=Number(peak)>0&&Number(peak)!==rate(p);
+    const status=rate(p)==null?'미공개(수동 입력)':p.modelPeak!=null?'모델 가정':p.confidence==='official'?'공식 사양':'';
+    return [warning,status,manual?'수동 Peak 적용':'',p.label,
+      rate(p)!=null?'Dense '+rate(p)+' '+p.unit:'',
+      p.sparsePeak!=null?'2:4 Sparse '+p.sparsePeak+' '+p.unit+' (참고)':''].filter(Boolean).join(' · ');
+  }
+  function sourceLink(link,source,url){
+    link.textContent=source;
+    if(typeof url==='string'&&/^https:\/\/[^\s"'<>]+$/.test(url))link.setAttribute('href',url);
+    else link.removeAttribute('href');
+  }
+  function precisionOptions(select,system){
+    for(const option of select.options){
+      const p=precisionFor(system,option.value);
+      option.textContent=p.label+' · '+(rate(p)==null?'미공개(수동 입력)':rate(p)+' '+p.unit);
+    }
+  }
   function device(v){
     if(v.offload==='ufs5')return 'UFS';
     if(MEM[v.offload]?.family==='hbf')return 'HBF';
@@ -49,50 +144,61 @@ const COMPUTE = {
   }
   // Resolve presets before applying manual overrides, including those in shared URLs.
   function configure(base,patch){
-    const v={...base},id=patch.system;
-    if(Object.hasOwn(systems,id)){
-      const {memory,bw,peak}=systems[id];
-      Object.assign(v,{memory,bw,peak,ram:'auto'});
-    }else if(Object.hasOwn(COMPUTE,id)&&id!=='custom'){
-      v.peak=COMPUTE[id].peak||'';
-      if(id==='h200'||id==='b200')v.ram=id==='h200'?'hbm':'hbmB';
+    const v={...base},id=patch.system??base.system;
+    const c=Object.hasOwn(COMPUTE,id)?COMPUTE[id]:null;
+    if(c&&patch.system!=null&&c.memory!=null){
+      Object.assign(v,{memory:c.memory,bw:c.bw,ram:systems[id]?'auto':c.ram});
     }
-    const ram=patch.ram??(id==='h200'||id==='b200'?v.ram:null);
-    if(ramIDs.includes(ram))Object.assign(v,{memory:MEM[ram].capacity,bw:MEM[ram].bw});
+    if(c&&(patch.system!=null||patch.precision!=null)){
+      const precision=patch.precision??c.defaultPrecision;
+      v.precision=precision;
+      v.peak=rate(precisionFor(id,precision))??'';
+    }
+    if(ramIDs.includes(patch.ram))Object.assign(v,{memory:MEM[patch.ram].capacity,bw:MEM[patch.ram].bw});
     if(flashIDs.includes(patch.offload)){
       Object.assign(v,{ssdBW:MEM[patch.offload].bw,randomBW:0,curve:''});
     }
     return {...v,...patch};
+  }
+  // Experiments written before compute precision still carry explicit numeric overrides.
+  function restoreInputs(defaults,input){
+    const system=input.system??defaults.system;
+    const precision=input.precision??COMPUTE[system]?.defaultPrecision;
+    const base=configure(defaults,{system,precision});
+    return Object.fromEntries(Object.keys(defaults).map(key=>[key,input[key]??base[key]]));
   }
   function effective(v){
     return {...v,peak:v.peak*(v.computeEff/100),bw:v.bw*(v.bwEff/100),computeEff:100,bwEff:100};
   }
   function roof(v){
     const compute=Object.hasOwn(COMPUTE,v.system)?v.system:'custom';
-    const memory=ramIDs.includes(v.ram)?v.ram:undefined;
+    const precision=v.precision??COMPUTE[compute].defaultPrecision;
+    const memory=ramIDs.includes(v.ram)?v.ram:COMPUTE[compute].ram||'lp5x6';
     const baseline=flashIDs.includes(v.offload)?v.offload:undefined;
-    return {compute,...(memory?{memory}:{}),...(baseline?{baseline}:{}),
+    return {compute,precision,memory,...(baseline?{baseline}:{}),
       bwEff:v.bwEff,computeEff:v.computeEff,
-      ...(MEM[memory]?.capacity===v.memory?{}:{capOverride:v.memory}),
-      ...(MEM[memory]?.bw===v.bw?{}:{bwOverride:v.bw}),
-      ...(COMPUTE[compute].peak===v.peak?{}:{peakOverride:v.peak})};
+      ...(MEM[memory].capacity===v.memory?{}:{capOverride:v.memory}),
+      ...(MEM[memory].bw===v.bw?{}:{bwOverride:v.bw}),
+      ...(rate(precisionFor(compute,precision))===v.peak||!(v.peak>0)?{}:{peakOverride:v.peak})};
   }
-  function fromRoof(state,original){
-    const c=COMPUTE[state.compute],m=MEM[state.memory],peak=state.peakOverride??c.peak;
-    if(!peak)return null;
-    const system=state.compute==='custom'&&Object.hasOwn(systems,original.system)&&Number(original.peak)===peak
-      ?original.system:state.compute;
-    const values={system,peak,computeEff:state.computeEff};
+  function fromRoof(state,original={}){
+    if(!Object.hasOwn(COMPUTE,state.compute)||!Object.hasOwn(MEM,state.memory))return null;
+    const m=MEM[state.memory],precision=state.precision??COMPUTE[state.compute].defaultPrecision;
+    if(!Object.hasOwn(formats,precision))return null;
+    const peak=state.peakOverride??rate(precisionFor(state.compute,precision));
+    if(!Number.isFinite(peak)||peak<=0)return null;
+    const legacy=state.compute==='custom'&&!state.precision&&Object.hasOwn(systems,original.system)&&Number(original.peak)===peak;
+    const system=legacy?original.system:state.compute;
+    const values={system,precision:legacy?COMPUTE[system].defaultPrecision:precision,peak,computeEff:state.computeEff};
     const memory=state.capOverride??m.capacity,bw=state.bwOverride??m.bw;
     if(m.family==='dram'){
-      const same=original.ram==='auto'&&state.capOverride!=null&&state.bwOverride!=null&&
-        memory===Number(original.memory)&&bw===Number(original.bw);
+      const same=original.ram==='auto'&&memory===Number(original.memory)&&bw===Number(original.bw);
       Object.assign(values,{ram:same?'auto':state.memory,memory,bw,bwEff:state.bwEff});
     }else{
       Object.assign(values,{offload:state.memory,ssdBW:bw*state.bwEff/100,randomBW:0,curve:''});
     }
     return values;
   }
-  return {MEM,COMPUTE,systems,names,ramIDs,flashIDs,mobile,unit,device,configure,effective,roof,fromRoof};
+  return {MEM,COMPUTE,systems,names,formats,precisionFor,rate,describe,sourceLink,precisionOptions,ramIDs,flashIDs,mobile,unit,device,configure,restoreInputs,effective,roof,fromRoof};
 })();
 if(typeof module!=='undefined')module.exports=Hardware;

@@ -121,8 +121,34 @@ test('P1: hardware presets use named product targets and only overwrite sourced 
     'apple-macbook-pro-m5-max-128',
     'apple-mac-studio-m3-ultra-512',
     'nvidia-rtx-5090-32',
-    'amd-radeon-pro-w7900-48'
+    'amd-radeon-pro-w7900-48',
+    'snapdragon-x2-elite-extreme',
+    'snapdragon-x2-elite',
+    'amd-ryzen-ai-max-plus-395',
+    'intel-panther-lake',
+    'intel-lunar-lake',
+    'snapdragon-8-elite-gen-5',
+    'snapdragon-8-elite',
+    'mediatek-dimensity-9500',
+    'apple-a19-pro',
+    'nvidia-rtx-pro-6000-96',
+    'amd-radeon-ai-pro-r9700-32',
+    'nvidia-jetson-agx-thor-128'
   ]);
+  for (const id of Object.keys(inventory)) assert.ok(html.includes('value="'+id+'"'));
+  for (const id of ['nvidia-rtx-pro-6000-96','amd-radeon-ai-pro-r9700-32']) {
+    const result = vm.runInContext(`(() => {
+      $('host').value='96'; $('dramBW').value='333'; $('pcieBW').value='21';
+      applyGuidedHardwarePreset('${id}');
+      return ['host','dramBW','pcieBW','vram'].map(key=>$(key).value);
+    })()`, sandbox);
+    assert.deepEqual([...result], ['96','333','21',String(inventory[id].values.vram)]);
+  }
+  for (const id of ['snapdragon-8-elite-gen-5','snapdragon-8-elite','mediatek-dimensity-9500','apple-a19-pro']) {
+    const summary = vm.runInContext(`applyGuidedHardwarePreset('${id}'); $('hardwarePresetSummary').innerHTML`,sandbox);
+    assert.match(summary,/제3자 추정치/);
+    assert.doesNotMatch(summary,/공식 출처에서 적용/);
+  }
   assert.ok(Object.values(inventory).every(preset => !/synthetic/i.test(preset.label)));
   assert.ok(Object.values(inventory).every(preset => preset.sourceUrls.every(url => /^https:\/\//.test(url))));
   assert.deepEqual(JSON.parse(JSON.stringify(inventory['apple-mac-studio-m3-ultra-512'].sourceUrls)), [

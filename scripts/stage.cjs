@@ -26,6 +26,7 @@ for (const name of [
   'benchmarks.js',
   'model.js',
   'batch.html',
+  'moe-inference-simulator.html',
   'styles.css',
   'config.js',
   'app.js',

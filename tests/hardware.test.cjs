@@ -9,15 +9,15 @@ const near=(x,y)=>assert.ok(Math.abs(x-y)<1e-8*Math.max(1,Math.abs(y)),x+' vs '+
 test('Roofline standalone and dashboard share the complete accelerator and tier catalog',()=>{
  const html=fs.readFileSync('roofline-lab/index.html','utf8');
  assert.ok(html.includes(fs.readFileSync('hardware.js','utf8').trim()));
- assert.equal(Object.keys(H.COMPUTE).length,10);
- assert.equal(Object.keys(H.MEM).length,11);
+ assert.equal(Object.keys(H.COMPUTE).length,28);
+ assert.equal(Object.keys(H.MEM).length,28);
  for(const [system,a] of Object.entries(H.COMPUTE)){
    if(!a.peak)continue;
    const v=H.configure(base,{system});
    assert.equal(v.peak,a.peak);
    assert.ok(Lab.diagnose(v).decode.tps>0);
    assert.ok(Lab.sweep(v).length>=3);
-   assert.ok(!Bench.predict({...v,mode:'benchmark',prompt:2048}).decode.calibrated);
+   assert.equal(Bench.predict({...v,mode:'benchmark',prompt:2048}).decode.calibrated,system==='halo');
  }
  const manual=H.configure(base,{system:'jalapeno'});
  assert.throws(()=>Lab.diagnose(manual));

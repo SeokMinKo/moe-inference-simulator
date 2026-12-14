@@ -1345,6 +1345,9 @@ main .tools{flex-wrap:wrap}
  .advice details{max-width:155px}
 }
 
+#controls .hw-evidence{font-size:12px;line-height:1.55;overflow-wrap:anywhere;color:#c3cbda}
+#controls .hw-evidence a{color:#95caff}
+#hw-trust.estimate{display:block;border-left:3px solid #ffc075;padding-left:8px;color:#ffd598}
 #controls .hw-info summary {
   text-wrap:balance;
   line-height:1.55;

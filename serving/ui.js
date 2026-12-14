@@ -89,6 +89,20 @@ function initializeResponsiveGraphFilters(options = {}) {
   return true;
 }
 
+function hardwareTarget(label, sourceUrl, capacity, bandwidth, type = 'unified') {
+  const discrete = type === 'discrete';
+  return Object.freeze({
+    label, sourceUrl,
+    confidence: type === 'mobile' ? 'third-party' : 'official',
+    sourced: discrete ? capacity + ' GB VRAM · discrete GPU architecture' :
+      capacity + ' GB unified memory · ' + bandwidth + ' GB/s memory bandwidth',
+    manual: (discrete ? 'host RAM, host DRAM bandwidth, effective PCIe bandwidth, ' : '') +
+      'effective SSD bandwidth, storage latency/QD, and model runtime compute calibration',
+    values: Object.freeze(discrete ? { arch: 'discrete', vram: capacity } :
+      { arch: 'unified', host: capacity, dramBW: bandwidth })
+  });
+}
+
 const GUIDED_HW_PRESETS = Object.freeze({
   'nvidia-dgx-spark-128': Object.freeze({
     label: 'NVIDIA DGX Spark · 128 GB',
@@ -128,7 +142,31 @@ const GUIDED_HW_PRESETS = Object.freeze({
     sourced: '48 GB VRAM · discrete GPU architecture',
     manual: 'host RAM, host DRAM bandwidth, effective PCIe bandwidth, SSD service values, and model runtime compute calibration',
     values: Object.freeze({ arch: 'discrete', vram: 48 })
-  })
+  }),
+  'snapdragon-x2-elite-extreme': hardwareTarget('Snapdragon X2 Elite Extreme',
+    'https://www.qualcomm.com/laptops/products/snapdragon-x2-elite', 64, 228),
+  'snapdragon-x2-elite': hardwareTarget('Snapdragon X2 Elite',
+    'https://www.qualcomm.com/laptops/products/snapdragon-x2-elite', 64, 152),
+  'amd-ryzen-ai-max-plus-395': hardwareTarget('AMD Ryzen AI Max+ 395 · Strix Halo',
+    'https://www.amd.com/en/products/processors/desktops/ryzen/ryzen-ai-halo/ryzen-ai-max-plus-395.html', 128, 256),
+  'intel-panther-lake': hardwareTarget('Intel Core Ultra Series 3 (Panther Lake)',
+    'https://www.intel.com/content/www/us/en/products/details/processors/core-ultra.html', 64, 153.6),
+  'intel-lunar-lake': hardwareTarget('Intel Core Ultra Series 2 (Lunar Lake)',
+    'https://www.intel.com/content/www/us/en/products/details/processors/core-ultra/series-2.html', 32, 136.5),
+  'snapdragon-8-elite-gen-5': hardwareTarget('Snapdragon 8 Elite Gen 5',
+    'https://www.qualcomm.com/products/mobile/snapdragon/smartphones/snapdragon-8-series-mobile-platforms/snapdragon-8-elite-gen-5', 16, 84.8, 'mobile'),
+  'snapdragon-8-elite': hardwareTarget('Snapdragon 8 Elite',
+    'https://www.qualcomm.com/products/mobile/snapdragon/smartphones/snapdragon-8-series-mobile-platforms/snapdragon-8-elite-mobile-platform', 16, 84.8, 'mobile'),
+  'mediatek-dimensity-9500': hardwareTarget('MediaTek Dimensity 9500',
+    'https://www.mediatek.com/products/smartphones/mediatek-dimensity-9500', 16, 85.3, 'mobile'),
+  'apple-a19-pro': hardwareTarget('Apple A19 Pro',
+    'https://www.apple.com/iphone-17-pro/specs/', 12, 75.8, 'mobile'),
+  'nvidia-rtx-pro-6000-96': hardwareTarget('NVIDIA RTX PRO 6000 Blackwell Workstation (96 GB)',
+    'https://www.nvidia.com/en-us/products/workstations/professional-desktop-gpus/rtx-pro-6000/', 96, null, 'discrete'),
+  'amd-radeon-ai-pro-r9700-32': hardwareTarget('AMD Radeon AI PRO R9700 (32 GB)',
+    'https://www.amd.com/en/products/graphics/workstations/radeon-ai-pro/ai-9000-series/amd-radeon-ai-pro-r9700.html', 32, null, 'discrete'),
+  'nvidia-jetson-agx-thor-128': hardwareTarget('NVIDIA Jetson AGX Thor (128 GB)',
+    'https://www.nvidia.com/en-us/autonomous-machines/embedded-systems/jetson-thor/', 128, 273)
 });
 
 const GUIDED_RESOURCE_LABELS = Object.freeze({
@@ -267,15 +305,16 @@ function renderGuidedHardwarePresetSummary(preset) {
     target.innerHTML = '<b>사용자 지정 하드웨어 입력</b> · 하드웨어 제품 대상을 선택하지 않았습니다. 모든 하드웨어 및 스토리지 값을 직접 입력합니다.';
     return;
   }
+  const estimated = preset.confidence === 'third-party';
   const sourceUrls = Array.isArray(preset.sourceUrls) ? preset.sourceUrls : [preset.sourceUrl];
   const sourceLinks = sourceUrls.flatMap((url, index) => {
     const safeUrl = typeof url === 'string' && /^https:\/\/[^\s"'<>]+$/.test(url) ? url : null;
     if (!safeUrl) return [];
-    const label = Array.isArray(preset.sourceLabels) && preset.sourceLabels[index] ? preset.sourceLabels[index] : '공식 사양';
+    const label = Array.isArray(preset.sourceLabels) && preset.sourceLabels[index] ? preset.sourceLabels[index] : estimated ? '제품 정보' : '공식 사양';
     return [`<a href="${presetHtml(safeUrl)}" target="_blank" rel="noopener noreferrer">${presetHtml(label)}</a>`];
   });
   const source = sourceLinks.length ? sourceLinks.join(' · ') : '출처를 사용할 수 없음';
-  target.innerHTML = `<b>${presetHtml(preset.label)}</b><br>공식 출처에서 적용: ${presetHtml(preset.sourced)} · ${source}<br>` +
+  target.innerHTML = `<b>${presetHtml(preset.label)}</b><br>${estimated ? '<strong>제3자 추정치 (third-party)</strong> · 실제 기기별 메모리 구성을 확인하세요' : '공식 출처에서 적용'}: ${presetHtml(preset.sourced)} · ${source}<br>` +
     `시스템 및 워크로드 의존 항목은 현재 입력을 유지합니다: ${presetHtml(preset.manual)}.`;
 }
 

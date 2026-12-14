@@ -76,9 +76,9 @@ const Lab = (() => {
   function systemName(v) {
     const preset=systems[v.system],compute=hw.COMPUTE[v.system],ram=hw.MEM[v.ram];
     const family=({edge:'Mobile',large:'Unified',custom:'Custom'})[v.system]||hw.names[v.system]||preset?.name;
-    const changed=preset?['memory','bw','peak'].some(k=>preset[k]!==v[k]):compute?.peak>0&&compute.peak!==v.peak;
+    const changed=hw.rate(hw.precisionFor(v.system,v.precision))!==v.peak||preset&&['memory','bw'].some(k=>preset[k]!==v[k]);
     const adjusted=ram&&(v.memory!==ram.capacity||v.bw!==ram.bw);
-    return [family,ram?.name,v.memory+' GB',changed||adjusted?'Custom':''].filter(Boolean).join(' · ');
+    return [family,ram?.platform?null:ram?.name,v.memory+' GB',hw.precisionFor(v.system,v.precision).label,changed||adjusted?'Custom':''].filter(Boolean).join(' · ');
   }
   function modelFor(v) {
     if (v.model !== 'custom') return models[v.model];
@@ -88,7 +88,7 @@ const Lab = (() => {
   }
   const defaults = {
     model: 'qwen',
-    system: 'halo',ram:'auto',offload:'auto',bwEff:100,computeEff:100,
+    system: 'halo',precision:'fp16',ram:'auto',offload:'auto',bwEff:100,computeEff:100,
     engine: 'gufo',
     bits: 4,
     batch: 1,
@@ -150,7 +150,7 @@ const Lab = (() => {
       mode: ['benchmark', 'e2e'],
       cacheMode: ['cold', 'warm', 'prefix', 'turn'],
       model: [...Object.keys(models), "custom"],
-      system: [...Object.keys(systems),...Object.keys(hw.COMPUTE)],
+      system: Object.keys(hw.COMPUTE),precision:Object.keys(hw.formats),
       ram:['auto',...hw.ramIDs],offload:['auto',...hw.flashIDs],
       engine: ['gufo', 'llama', 'raw'],
       bits: [4, 8, 16],

@@ -12,7 +12,28 @@
 const MOBILE_AP_SCHEMA = 'mobile-ap-roofline/v1';
 const EPS = 1e-12;
 
+function mobileEstimate(id, product, deviceFamily, npu, int8TOPS, theoreticalGBs, sourceUrl) {
+  return Object.freeze({
+    id, soc: product, product, deviceFamily, sourceUrl,
+    cpu: Object.freeze({ name: 'CPU', peakOps: null, peakClockGHz: null, evidence: 'unknown',
+      note: 'No measured CPU anchor.' }),
+    gpu: Object.freeze({ name: 'GPU', evidence: 'unknown',
+      peak: Object.freeze({ fp32TFLOPS: null, fp16TFLOPS: null, int8TOPS: null, int4TOPS: null }),
+      note: 'GPU rates are undisclosed.' }),
+    npu: Object.freeze({ name: npu, peak: Object.freeze({ int8TOPS, int4TOPS: null, fp16TFLOPS: null, fp8TFLOPS: null }),
+      precisions: Object.freeze(['int8']), evidence: 'third-party',
+      note: 'Third-party INT8 estimate. The vendor does not publish this absolute rate. No TPS calibration.' }),
+    memory: Object.freeze({ theoreticalGBs, evidence: 'third-party-derived',
+      note: 'Estimated theoretical bandwidth. Calibrate efficiency separately.' }),
+    officialRelative: Object.freeze({})
+  });
+}
+
 const MOBILE_AP_HARDWARE = Object.freeze({
+  dimensity_9500: mobileEstimate('dimensity_9500', 'MediaTek Dimensity 9500', 'Dimensity 9500', 'NPU 990',
+    100, 85.3, 'https://www.mediatek.com/products/smartphones/mediatek-dimensity-9500'),
+  apple_a19_pro: mobileEstimate('apple_a19_pro', 'Apple A19 Pro', 'iPhone 17 Pro / Pro Max', '16-core Neural Engine',
+    35, 75.8, 'https://www.apple.com/iphone-17-pro/specs/'),
   sm8750_galaxy: Object.freeze({
     id: 'sm8750_galaxy',
     soc: 'Qualcomm SM8750-AC',

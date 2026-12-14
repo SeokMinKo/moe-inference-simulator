@@ -13,7 +13,7 @@ const level={idle:'#8e9aab',low:'#78b6ff',medium:'#f7c769',high:'#ff8383'};
 const nTimes=(n,draw)=>Array.from({length:n},(_,k)=>draw(k)).join('');
 const box=(x,y,w,h,fill,stroke='none',r=3)=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" fill="${fill}" stroke="${stroke}"/>`;
 const path=(d,c,width=1)=>`<path d="${d}" stroke="${c}" fill="none" stroke-width="${width}"/>`;
-const txt=(x,y,value,size=16,fill='#e5e9f2',weight=500,anchor='start')=>`<text x="${x}" y="${y}" font-size="${size}" text-anchor="${anchor}" font-weight="${weight}" fill="${fill}">${value}</text>`;
+const txt=(x,y,value,size=16,fill='#e5e9f2',weight=500,anchor='start')=>`<text x="${x}" y="${y}" font-size="${size}" text-anchor="${anchor}" font-weight="${weight}" fill="${fill}">${presetHtml(value)}</text>`;
 const mid=(x,y,s,sz=15,c='#e2e6ec',wt=550)=>txt(x,y,s,sz,c,wt,'middle');
 const move=(x,y,content)=>`<g transform="translate(${x},${y})">${content}</g>`;
 const pin=(x,y)=>`<circle cx="${x}" cy="${y}" r="3.1" fill="#0d131c" stroke="#9a8865" stroke-width="1.4"/>`;
@@ -175,7 +175,7 @@ function schematic(v,r,p,f,h,stats,format,compact){
   trace('kv','M480 206H457V251H331V264',p.kvReadGB)+
   trace('write','M390 264V259H464V230H480',p.kvWriteGB));
  const label=`${compact?'위에서 아래로':'왼쪽에서 오른쪽으로'} ${h.pkg} 연산부, ${h.mem} 메모리, ${h.media} 저장장치가 있습니다. 저장장치 읽기는 I/O와 DMA를 거쳐 메모리로 들어갑니다.`;
- return `<svg class="floorplan" viewBox="0 0 ${compact?'552 994':'1240 462'}" role="group" aria-label="${label}">
+ return `<svg class="floorplan" viewBox="0 0 ${compact?'552 994':'1240 462'}" role="group" aria-label="${presetHtml(label)}">
  ${defs()}${proc}${mem}${residents}${media}${reads}${routes}</svg>`;
 }
 
@@ -186,10 +186,15 @@ function render(v,r,phase,paused,format){
  const h={...(hardware[v.system]||hardware.large)};
  const ramPreset=Hardware.MEM[v.ram],offload=Hardware.MEM[v.offload],compute=Hardware.COMPUTE[v.system];
  const device=Hardware.device(v),name=Lab.systemName(v);
- if(compute)Object.assign(h,{pkg:Hardware.names[v.system],gpu:compute.group,lanes:compute.peak?compute.prec:'User peak'});
+ if(compute){
+   const p=Hardware.precisionFor(v.system,v.precision);
+   if(!hardware[v.system])Object.assign(h,{pkg:compute.name.split(' (')[0].slice(0,23),gpu:compute.group});
+   if(v.system==='halo')h.gpu=v.precision==='int8'?'XDNA 2 NPU':'Radeon 8060S';
+   h.lanes=p.label+(v.peak===Hardware.rate(p)?' · Dense':' · 수동');
+ }
  if(ramPreset){
-   const [mem,bus]=ramPreset.name.split(' · ');
-   Object.assign(h,{mem,bus:mem==='HBM3E'?'HBM':bus});
+   const [mem,bus]=ramPreset.platform?ramPreset.name.split(' · ')[0].split(' '):ramPreset.name.split(' · ');
+   Object.assign(h,{mem,bus:mem==='HBM3E'?'HBM':bus||'Unified'});
  }
  if(offload||device==='UFS')Object.assign(h,{
    media:offload?.name||'UFS flash',
@@ -225,10 +230,10 @@ function render(v,r,phase,paused,format){
   ['ssd',labels.ssd+' 적재',bytes(f.ssd.gb),f.ssd.gb?`저장장치에서 I/O 컨트롤러와 DMA를 거쳐 공유 메모리로 적재합니다. Expert ${bytes(stats.expert)}, PLE ${bytes(stats.ple)}, 초기 적재 ${bytes(stats.load)}.`:'이 단계에서는 필요한 데이터가 메모리에 상주하여 저장장치에서 읽지 않습니다.'],
  ];
  const metric=k=>`<div data-level="${f[k].level}" class="board-meter" data-part="${k}"><div><span>${labels[k]}</span><strong>${duration(f[k].time)}</strong><b>${percentage(f[k].share)}</b></div><span class="meter"><i style="width:${f[k].share*100}%"></i></span></div>`;
- const spec=h.ref?`<a href="${h.ref}" rel="noopener" target="_blank">기준 하드웨어 사양</a>`:'가상 장치 프리셋';
+ const spec=h.ref?.startsWith('https://')?`<a href="${presetHtml(h.ref)}" rel="noopener" target="_blank">기준 하드웨어 사양</a>`:'가상 장치 프리셋';
  const modelNote=compute||ramPreset||offload?'선택 조합에 효율을 적용한 추정입니다. 저장장치는 입력한 지연과 QD를 사용합니다.':v.system==='edge'?'모바일은 UFS와 공유 LPDDR을 가정하고 UFS 설정의 대역폭과 지연을 사용합니다.':v.system==='large'?'통합 메모리 시스템의 예시 구조입니다.':'패키지와 내부 연결은 기능별로 재구성했습니다.';
  return top+`
- <div class="flow-meta"><span>${name}　/　${step} · ${duration(f.seconds)}</span><span class="bottleneck" data-level="${f[f.dominant].level}">시간 비중 · ${labels[f.dominant]} ${percentage(f[f.dominant].share)}</span></div>
+ <div class="flow-meta"><span>${presetHtml(name)}　/　${step} · ${duration(f.seconds)}</span><span class="bottleneck" data-level="${f[f.dominant].level}">시간 비중 · ${labels[f.dominant]} ${percentage(f[f.dominant].share)}</span></div>
  <div class="sw-sequence">${pipeline.map(([label,value,detail])=>`<div><span>${label}</span><strong>${value}</strong><small>${detail}</small></div>`).join('')}</div>
  <div class="die-window">${schematic(v,r,p,f,h,stats,format,small.matches)}</div>
  <div class="inspect-bar"><span>구성 요소 분석</span>${['compute','dram','ssd'].map(k=>`<button data-inspect="${k}">${labels[k]}</button>`).join('')}<small>그림의 부품을 선택해도 됩니다.</small></div>
