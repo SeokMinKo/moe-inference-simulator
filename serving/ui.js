@@ -89,110 +89,125 @@ function initializeResponsiveGraphFilters(options = {}) {
   return true;
 }
 
-function hardwareTarget(label, sourceUrl, capacity, bandwidth, type = 'unified', evidence = {}) {
+function hardwareTarget(label, sourceUrl, capacity, bw, device, type = 'unified', evidence = {}) {
   const discrete = type === 'discrete';
+  const theoreticalBw = evidence.theoreticalBw ?? bw;
   return Object.freeze({
-    label, sourceUrl, ...evidence,
+    label, sourceUrl, device, bw, theoreticalBw, ...evidence,
     confidence: type === 'mobile' ? 'third-party' : 'official',
-    sourced: discrete ? capacity + ' GB VRAM · discrete GPU architecture' :
-      capacity + ' GB unified memory · ' + bandwidth + ' GB/s memory bandwidth',
+    sourced: capacity + (discrete ? ' GB VRAM' : ' GB unified memory') +
+      ' · ' + bw + ' GB/s (이론 최대 ' + theoreticalBw + ' GB/s)',
     manual: (discrete ? 'host RAM, host DRAM bandwidth, effective PCIe bandwidth, ' : '') +
       'effective SSD bandwidth, storage latency/QD, and model runtime compute calibration',
     values: Object.freeze(discrete ? { arch: 'discrete', vram: capacity } :
-      { arch: 'unified', host: capacity, dramBW: bandwidth })
+      { arch: 'unified', host: capacity, dramBW: bw })
   });
 }
 
 const GUIDED_HW_PRESETS = Object.freeze({
-  'nvidia-dgx-spark-128': Object.freeze({
-    label: 'NVIDIA DGX Spark · 128 GB',
-    sourceUrl: 'https://www.nvidia.com/en-us/products/workstations/dgx-spark/',
-    evidenceUrls:["https://docs.nvidia.com/dgx/dgx-spark/hardware.html"],
-    evidenceLabels:["NVIDIA DGX Spark · Hardware"],
-    bandwidthNote:'128 GB · LPDDR5X 256-bit · 273 GB/s · 1 PFLOP FP4 sparse',
-    sourced: '128 GB coherent unified memory · 273 GB/s memory bandwidth',
-    manual: 'effective SSD bandwidth, storage latency/QD, and model runtime compute calibration',
-    values: Object.freeze({ arch: 'unified', host: 128, dramBW: 273 })
-  }),
-  'apple-macbook-pro-m5-max-128': Object.freeze({
-    label: 'Apple MacBook Pro · M5 Max · 128 GB',
-    sourceUrl: 'https://support.apple.com/en-us/126318',
-    sourced: '128 GB unified memory · 614 GB/s memory bandwidth',
-    manual: 'effective SSD bandwidth, storage latency/QD, and model runtime compute calibration',
-    values: Object.freeze({ arch: 'unified', host: 128, dramBW: 614 })
-  }),
-  'apple-mac-studio-m3-ultra-512': Object.freeze({
-    label: 'Apple Mac Studio · M3 Ultra · 512 GB',
-    sourceUrls: Object.freeze([
-      'https://www.apple.com/newsroom/2025/03/apple-reveals-m3-ultra-taking-apple-silicon-to-a-new-extreme/',
-      'https://support.apple.com/en-us/122211'
-    ]),
-    sourceLabels: Object.freeze(['512 GB memory source', '819 GB/s bandwidth source']),
-    sourced: '512 GB unified memory · 819 GB/s memory bandwidth',
-    manual: 'effective SSD bandwidth, storage latency/QD, and model runtime compute calibration',
-    values: Object.freeze({ arch: 'unified', host: 512, dramBW: 819 })
-  }),
-  'nvidia-rtx-5090-32': Object.freeze({
-    evidenceUrls: ['https://images.nvidia.com/aem-dam/Solutions/geforce/blackwell/nvidia-rtx-blackwell-gpu-architecture.pdf'],
-    evidenceLabels: ['NVIDIA RTX Blackwell Whitepaper · Appendix A (PDF)'],
-    bandwidthNote: 'GDDR7 512-bit · 1792 GB/s',
-    label: 'NVIDIA GeForce RTX 5090 · 32 GB',
-    sourceUrl: 'https://www.nvidia.com/en-us/geforce/graphics-cards/50-series/rtx-5090/',
-    sourced: '32 GB VRAM · discrete GPU architecture',
-    manual: 'host RAM, host DRAM bandwidth, effective PCIe bandwidth, SSD service values, and model runtime compute calibration',
-    values: Object.freeze({ arch: 'discrete', vram: 32 })
-  }),
-  'amd-radeon-pro-w7900-48': Object.freeze({
-    label: 'AMD Radeon PRO W7900 · 48 GB',
-    sourceUrl: 'https://www.amd.com/en/products/graphics/workstations/radeon-pro/w7900.html',
-    sourced: '48 GB VRAM · discrete GPU architecture',
-    manual: 'host RAM, host DRAM bandwidth, effective PCIe bandwidth, SSD service values, and model runtime compute calibration',
-    values: Object.freeze({ arch: 'discrete', vram: 48 })
-  }),
+  'nvidia-dgx-spark-128': hardwareTarget('NVIDIA DGX Spark · 128 GB',
+    'https://www.nvidia.com/en-us/products/workstations/dgx-spark/', 128, 273,
+    "NVIDIA DGX Spark (GB10 · 128 GB)", 'unified', {
+      evidenceUrls:["https://docs.nvidia.com/dgx/dgx-spark/hardware.html"],
+      evidenceLabels:["NVIDIA DGX Spark · Hardware"],
+      bandwidthNote:'128 GB · LPDDR5X 256-bit · 273 GB/s · 1 PFLOP FP4 sparse'
+    }),
+  'apple-macbook-pro-m5-max-128': hardwareTarget('Apple MacBook Pro · M5 Max · 128 GB',
+    'https://support.apple.com/en-us/126318', 128, 614,
+    "MacBook Pro 16\" (M5 Max · 40-core GPU · 128 GB)"),
+  'apple-mac-studio-m3-ultra-512': hardwareTarget('Apple Mac Studio · M3 Ultra · 512 GB',
+    'https://support.apple.com/en-us/122211', 512, 819,
+    "Mac Studio (M3 Ultra · 80-core GPU · 512 GB)", 'unified', {
+      sourceUrls: Object.freeze([
+        'https://www.apple.com/newsroom/2025/03/apple-reveals-m3-ultra-taking-apple-silicon-to-a-new-extreme/',
+        'https://support.apple.com/en-us/122211'
+      ]),
+      sourceLabels: Object.freeze(['512 GB memory source', '819 GB/s bandwidth source'])
+    }),
+  'nvidia-rtx-5090-32': hardwareTarget('NVIDIA GeForce RTX 5090 · 32 GB',
+    'https://www.nvidia.com/en-us/geforce/graphics-cards/50-series/rtx-5090/', 32, 1792,
+    "NVIDIA GeForce RTX 5090 (32 GB)", 'discrete', {
+      evidenceUrls: ['https://images.nvidia.com/aem-dam/Solutions/geforce/blackwell/nvidia-rtx-blackwell-gpu-architecture.pdf'],
+      evidenceLabels: ['NVIDIA RTX Blackwell Whitepaper · Appendix A (PDF)'],
+      bandwidthNote: 'GDDR7 512-bit · 1792 GB/s'
+    }),
+  'amd-radeon-pro-w7900-48': hardwareTarget('AMD Radeon PRO W7900 · 48 GB',
+    'https://www.amd.com/en/products/graphics/workstations/radeon-pro/w7900.html', 48, 864,
+    "AMD Radeon PRO W7900 (48 GB)", 'discrete'),
   'snapdragon-x2-elite-extreme': hardwareTarget('Snapdragon X2 Elite Extreme',
-    'https://www.qualcomm.com/laptops/products/snapdragon-x2-elite', 64, 228),
+    'https://www.qualcomm.com/laptops/products/snapdragon-x2-elite', 64, 228,
+    "ASUS Zenbook A16 (UX3607 · X2E-94/96-100)", 'unified', {
+      evidenceUrls:["https://www.notebookcheck.net/Qualcomm-Snapdragon-X2-Elite-Extreme-Analysis-Benchmarks-Efficiency-Serious-rival-for-Apple-and-a-problem-for-AMD-Intel.1266974.0.html"],
+      evidenceLabels:["Notebookcheck · Zenbook A16 · LPDDR5X-9523"],
+      bandwidthNote:'LPDDR5X-9523 · 192-bit · 228 GB/s'
+    }),
   'snapdragon-x2-elite': hardwareTarget('Snapdragon X2 Elite',
-    'https://www.qualcomm.com/laptops/products/snapdragon-x2-elite', 64, 152),
+    'https://www.qualcomm.com/laptops/products/snapdragon-x2-elite', 64, 152,
+    "ASUS Zenbook A14 (UX3704NA · X2E-88-100)", 'unified', {
+      evidenceUrls:["https://www.notebookcheck.net/Qualcomm-Snapdragon-X2-Elite-Extreme-Analysis-Benchmarks-Efficiency-Serious-rival-for-Apple-and-a-problem-for-AMD-Intel.1266974.0.html"],
+      evidenceLabels:["Notebookcheck · Zenbook A14 · LPDDR5X-9523"],
+      bandwidthNote:'LPDDR5X-9523 · 128-bit · 152 GB/s'
+    }),
   'amd-ryzen-ai-max-plus-395': hardwareTarget('AMD Ryzen AI Max+ 395 · Strix Halo',
-    'https://www.amd.com/en/products/processors/desktops/ryzen/ryzen-ai-halo/ryzen-ai-max-plus-395.html', 128, 256),
+    'https://www.amd.com/en/products/processors/laptop/ryzen/ai-300-series/amd-ryzen-ai-max-plus-395.html', 128, 256,
+    "ASUS ROG Flow Z13 (2025) / HP ZBook Ultra G1a"),
   'intel-panther-lake': hardwareTarget('Intel Core Ultra Series 3 (Panther Lake)',
-    'https://www.intel.com/content/www/us/en/products/details/processors/core-ultra.html', 64, 153.6),
+    'https://www.intel.com/content/www/us/en/products/details/processors/core-ultra.html', 64, 153.6,
+    "ASUS Zenbook Duo (UX8407) / Lenovo Yoga Slim 7i Ultra (Core Ultra X9 388H)", 'unified', {
+      evidenceUrls:["https://www.notebookcheck.net/Intel-Panther-Lake-Core-Ultra-X9-388H-performance-analysis-Outpaces-Arrow-Lake-and-exceeds-Zen-5-in-efficiency.1212583.0.html"],
+      evidenceLabels:["Notebookcheck · Core Ultra X9 388H"],
+      bandwidthNote:'LPDDR5X-9600 · 128-bit · 153.6 GB/s'
+    }),
   'intel-lunar-lake': hardwareTarget('Intel Core Ultra Series 2 (Lunar Lake)',
-    'https://www.intel.com/content/www/us/en/products/details/processors/core-ultra/series-2.html', 32, 136.5),
+    'https://www.intel.com/content/www/us/en/products/details/processors/core-ultra/series-2.html', 32, 136.5,
+    "ASUS Zenbook S 14 (UX5406 · Core Ultra 9 288V)", 'unified', {
+      evidenceUrls:["https://www.notebookcheck.net/Intel-Core-Ultra-9-288V-Processor-Benchmarks-and-Specs.856335.0.html"],
+      evidenceLabels:["Notebookcheck · Core Ultra 9 288V"],
+      bandwidthNote:'LPDDR5X-8533 · 128-bit · 136.5 GB/s'
+    }),
   'snapdragon-8-elite-gen-5': hardwareTarget('Snapdragon 8 Elite Gen 5',
-    'https://www.qualcomm.com/products/mobile/snapdragon/smartphones/snapdragon-8-series-mobile-platforms/snapdragon-8-elite-gen-5', 16, 84.8, 'mobile', {
-      evidenceUrls:["https://arxiv.org/html/2606.13740v1"],
-      evidenceLabels:["arXiv:2606.13740 · SM8850 Hexagon NPU profiling"],
-      bandwidthNote:'89.4 INT8 TOPS · LPDDR5X 5300 MHz × 2 × (4 × 16 bit) ÷ 8 ≈ 84.8 GB/s'
+    'https://www.qualcomm.com/products/mobile/snapdragon/smartphones/snapdragon-8-series-mobile-platforms/snapdragon-8-elite-gen-5', 16, 84.8,
+    "Samsung Galaxy S26 Ultra / OnePlus 15 (16 GB)", 'mobile', {
+      evidenceUrls:["https://arxiv.org/html/2606.13740v1", "https://www.notebookcheck.net/Qualcomm-Snapdragon-8-Elite-Gen-5-for-Galaxy-Processor-Benchmarks-and-Specs.1271123.0.html"],
+      evidenceLabels:["arXiv:2606.13740 · SM8850 Hexagon NPU profiling", "Notebookcheck · Snapdragon 8 Elite Gen 5 for Galaxy"],
+      bandwidthNote:'89.4 INT8 TOPS · 16 GB 구성 · 5300 MHz × 2 × (4 × 16 bit) ÷ 8 ≈ 84.8 GB/s'
     }),
   'snapdragon-8-elite': hardwareTarget('Snapdragon 8 Elite',
-    'https://www.qualcomm.com/products/mobile/snapdragon/smartphones/snapdragon-8-series-mobile-platforms/snapdragon-8-elite-mobile-platform', 16, 84.8, 'mobile', {
-      evidenceUrls:["https://arxiv.org/html/2606.13740v1"],
-      evidenceLabels:["arXiv:2606.13740 · SM8750 Hexagon NPU profiling"],
-      bandwidthNote:'65.25 INT8 TOPS · LPDDR5X 5300 MHz × 2 × (4 × 16 bit) ÷ 8 ≈ 84.8 GB/s'
+    'https://www.qualcomm.com/products/mobile/snapdragon/smartphones/snapdragon-8-series-mobile-platforms/snapdragon-8-elite-mobile-platform', 16, 76.8,
+    "Samsung Galaxy S25 Ultra", 'mobile', {
+      theoreticalBw: 84.8,
+      evidenceUrls:["https://arxiv.org/html/2606.13740v1", "https://www.notebookcheck.net/Qualcomm-Snapdragon-8-Elite-for-Galaxy-Processor-Benchmarks-and-Specs.961308.0.html"],
+      evidenceLabels:["arXiv:2606.13740 · SM8750 Hexagon NPU profiling", "Notebookcheck · Snapdragon 8 Elite for Galaxy"],
+      bandwidthNote:'65.25 INT8 TOPS · LPDDR5X-9600 · 4800 MHz × 2 × (4 × 16 bit) ÷ 8 = 76.8 GB/s · SoC 최대 5300 MHz'
     }),
   'mediatek-dimensity-9500': hardwareTarget('MediaTek Dimensity 9500',
-    'https://www.mediatek.com/products/smartphones/mediatek-dimensity-9500', 16, 85.3, 'mobile', {
-      evidenceUrls:["https://nanoreview.net/en/soc/mediatek-dimensity-9500"],
-      evidenceLabels:["NanoReview · Dimensity 9500"],
-      bandwidthNote:'100 INT8 TOPS · LPDDR5X 10667 MT/s × (4 × 16 bit) ÷ 8 ≈ 85.3 GB/s'
+    'https://www.mediatek.com/products/smartphones/mediatek-dimensity-9500', 16, 76.8,
+    "vivo X300 Pro (표준 16 GB · LPDDR5X Ultra)", 'mobile', {
+      theoreticalBw: 85.3,
+      evidenceUrls:["https://www.techinsights.com/blog/dimensity-9500-debuts-arm-c1-cores-and-dual-npu", "https://www.vivo.com/en/products/param/x300-pro"],
+      evidenceLabels:["TechInsights · Dimensity 9500 NPU 990", "vivo X300 Pro · LPDDR5X Ultra"],
+      bandwidthNote:'100 INT8 TOPS · LPDDR5X Ultra 9600 MT/s × (4 × 16 bit) ÷ 8 = 76.8 GB/s · SoC 최대 10667 MT/s'
     }),
   'apple-a19-pro': hardwareTarget('Apple A19 Pro',
-    'https://www.apple.com/iphone-17-pro/specs/', 12, 76.8, 'mobile', {
-      evidenceUrls:["https://en.wikipedia.org/wiki/Apple_A19","https://nanoreview.net/en/soc/apple-a19-pro"],
-      evidenceLabels:["Wikipedia · Apple A19","NanoReview · Apple A19 Pro"],
+    'https://www.apple.com/iphone-17-pro/specs/', 12, 76.8,
+    "iPhone 17 Pro / 17 Pro Max (12 GB)", 'mobile', {
+      evidenceUrls:["https://en.wikipedia.org/wiki/Apple_A19", "https://www.notebookcheck.net/Apple-A19-Pro-Processor-Benchmarks-and-Specs.1126974.0.html"],
+      evidenceLabels:["Wikipedia · Apple A19", "Notebookcheck · Apple A19 Pro"],
       bandwidthNote:'35 INT8 TOPS · 12 GB · LPDDR5X-9600 · 9.6 Gb/s × 64 bit ÷ 8 = 76.8 GB/s (제3자 추정치)'
     }),
   'nvidia-rtx-pro-6000-96': hardwareTarget('NVIDIA RTX PRO 6000 Blackwell Workstation (96 GB)',
-    'https://www.nvidia.com/en-us/products/workstations/professional-desktop-gpus/rtx-pro-6000/', 96, null, 'discrete', {
+    'https://www.nvidia.com/en-us/products/workstations/professional-desktop-gpus/rtx-pro-6000/', 96, 1792,
+    "NVIDIA RTX PRO 6000 Blackwell Workstation (600W · 96 GB)", 'discrete', {
       evidenceUrls:["https://www.nvidia.com/content/dam/en-zz/Solutions/design-visualization/quadro-product-literature/pdf/NVIDIA-RTX-Blackwell-PRO-GPU-Architecture-v1_1.pdf"],
       evidenceLabels:["NVIDIA RTX Blackwell PRO GPU Architecture · Table 4, pp. 46–47 (PDF)"],
       bandwidthNote:'GDDR7 ECC 512-bit · 1792 GB/s'
     }),
   'amd-radeon-ai-pro-r9700-32': hardwareTarget('AMD Radeon AI PRO R9700 (32 GB)',
-    'https://www.amd.com/en/products/graphics/workstations/radeon-ai-pro/ai-9000-series/amd-radeon-ai-pro-r9700.html', 32, null, 'discrete'),
+    'https://www.amd.com/en/products/graphics/workstations/radeon-ai-pro/ai-9000-series/amd-radeon-ai-pro-r9700.html', 32, 640,
+    "AMD Radeon AI PRO R9700 (32 GB)", 'discrete'),
   'nvidia-jetson-agx-thor-128': hardwareTarget('NVIDIA Jetson AGX Thor (128 GB)',
-    'https://www.nvidia.com/en-us/autonomous-machines/embedded-systems/jetson-thor/', 128, 273, 'unified', {
+    'https://www.nvidia.com/en-us/autonomous-machines/embedded-systems/jetson-thor/', 128, 273,
+    "NVIDIA Jetson AGX Thor Developer Kit (T5000 · MAXN 130W · 128 GB)", 'unified', {
       evidenceUrls:["https://developer.nvidia.com/downloads/assets/embedded/secure/jetson/thor/docs/jetson-thor-series-modules-datasheet_ds-11945-001.pdf"],
       evidenceLabels:["NVIDIA Jetson Thor DS-11945-001 (PDF)"],
       bandwidthNote:'Jetson T5000 MAXN 130W · 128 GB · 273 GB/s · 각주 5에 따라 FP8 TFLOPS = INT8 TOPS'
@@ -347,7 +362,7 @@ function renderGuidedHardwarePresetSummary(preset) {
     return [`<a href="${presetHtml(safeUrl)}" target="_blank" rel="noopener noreferrer">${presetHtml(label)}</a>`];
   });
   const source = sourceLinks.length ? sourceLinks.join(' · ') : '출처를 사용할 수 없음';
-  target.innerHTML = `<b>${presetHtml(preset.label)}</b><br>${estimated ? '<strong>제3자 추정치 (third-party)</strong> · 실제 기기별 메모리 구성을 확인하세요' : '공식 출처에서 적용'}: ${presetHtml(preset.sourced)} · ${source}<br>` +
+  target.innerHTML = `<b>${presetHtml(preset.label)}</b><br>대표 기기 · ${presetHtml(preset.device)}<br>${estimated ? '<strong>제3자 추정치 (third-party)</strong> · 실제 기기별 메모리 구성을 확인하세요' : '공식 출처에서 적용'}: ${presetHtml(preset.sourced)} · ${source}<br>` +
     (preset.bandwidthNote ? `수치 근거 · ${presetHtml(preset.bandwidthNote)}<br>` : '') +
     `시스템 및 워크로드 의존 항목은 현재 입력을 유지합니다: ${presetHtml(preset.manual)}.`;
 }

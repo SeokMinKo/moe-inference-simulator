@@ -6,7 +6,10 @@
   const { defaults, models, limits } = Lab;
   const home = { ...defaults, mode: 'e2e', prompt: 4096, depth: 0 };
   const {MEM,COMPUTE}=Hardware;
-  const tierOptions=ids=>Object.fromEntries(ids.map(id=>[id,MEM[id].name+' · '+MEM[id].bw]));
+  const tierOptions=ids=>Object.fromEntries(ids.map(id=>{
+    const m=MEM[id];
+    return [id,m.name+' · '+(m.platform?Hardware.formatBandwidth(m.bw,m.theoreticalBw):m.bw)];
+  }));
   const options = {
     mode: { e2e: 'End-to-End', benchmark: 'Benchmark · PP / TG' },
     scaleMetric: { tps: 'Decode · tok/s', tpot: 'TPOT · ms' },
@@ -126,19 +129,21 @@
     // Keep nominal options in the list, but show the actual bandwidth after manual edits.
     for(const [id,tier,rate] of [['ram',m,v.bw],['offload',s,v.ssdBW]]){
       for(const opt of by(id).options)opt.textContent=options[id][opt.value];
-      if(tier&&rate!==tier.bw)by(id).selectedOptions[0].textContent=tier.name+' · '+num(rate,3)+'*';
+      if(tier&&rate!==tier.bw)by(id).selectedOptions[0].textContent=(tier.platform?options[id][v[id]]:tier.name)+' · '+num(rate,3)+'*';
     }
     by('peak').parentNode.firstChild.textContent='Peak · '+Hardware.unit(v);
-    by('hw-note').textContent=manual?'미공개(수동 입력) · Peak 입력 필요':
-      `${num(v.memory)} GB · 실효 ${num(eff.bw,3)} GB/s · ${num(eff.peak,3)} ${Hardware.unit(v)}`;
+    const nominal=m||MEM[c?.ram];
+    const shipping=nominal?.platform?'출하 사양 '+Hardware.formatBandwidth(nominal.bw,nominal.theoreticalBw)+' · ':'';
+    by('hw-note').textContent=shipping+(manual?'미공개(수동 입력) · Peak 입력 필요':
+      `${num(v.memory)} GB · 실효 ${num(eff.bw,3)} GB/s · ${num(eff.peak,3)} ${Hardware.unit(v)}`);
     const discrete=['rtx5090','rtxpro6000','r9700','w7900'].includes(v.system);
     if(discrete)by('hw-note').textContent+=' · 외장 GPU · VRAM 단일 계층';
     by('hw-details').textContent=[
       discrete?'외장 GPU의 VRAM 용량·대역폭을 단일 메모리 계층으로 근사합니다. 호스트 RAM과 PCIe를 분리하려면 Serving Simulator를 사용하세요.':'',
       p.note,
       !manual&&v.peak!==Hardware.rate(p)?'Peak를 직접 변경했습니다.':'',
-      m?m.note:'메모리는 현재 설정값을 사용합니다.',
-      m&&(m.capacity!==v.memory||m.bw!==v.bw)?'메모리 설정을 직접 변경했습니다.':'',
+      nominal?.note||'메모리는 현재 설정값을 사용합니다.',
+      nominal&&(nominal.capacity!==v.memory||nominal.bw!==v.bw)?'메모리 설정을 직접 변경했습니다.':'',
       s?s.note:'',
       (m&&v.bw!==m.bw||s&&v.ssdBW!==s.bw)?'* 대역폭을 직접 조정했습니다.':'',
       '오프로딩 상한 '+num(v.ssdBW,3)+' GB/s. 저장장치 용량은 DRAM에 포함하지 않습니다.',

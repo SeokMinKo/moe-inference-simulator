@@ -75,7 +75,7 @@ test('R2: invalid precision normalizes on load and reload, including manual-only
 test('R2: product and numeric evidence links follow the selected accelerator',()=>{
   const {by,input}=dashboard();
   const H=require('../hardware.js');
-  for(const id of ['sm8850','sm8750','dimensity9500','a19pro','rtx5090','rtxpro6000','thor','spark']){
+  for(const id of ['m3ultra','sm8850','sm8750','dimensity9500','a19pro','rtx5090','rtxpro6000','thor','spark']){
     input('system',id);
     const c=H.COMPUTE[id];
     assert.equal(by('hw-source').getAttribute('href'),c.sourceUrl);
@@ -141,5 +141,37 @@ test('R3: RTX PRO 6000 selects dense Workstation rates across all four formats',
     input('precision',key);
     assert.equal(by('peak').value,peak);
     assert.ok(by('hw-note').textContent.includes(key==='int8'?'TOPS':'TFLOPS'));
+  }
+});
+
+test('Lab summary, details and RAM options keep nominal rates visible for every platform',()=>{
+  const {by,input,location}=dashboard();
+  for(const [id,[,bw,max,device]] of Object.entries(require('./hardware-targets.cjs'))){
+    input('system',id);
+    const label=bw+' GB/s (이론 최대 '+max+' GB/s)';
+    assert.ok(by('hw-note').textContent.includes(label),id);
+    assert.ok(by('hw-details').textContent.includes(device)&&by('hw-details').textContent.includes(label),id);
+    assert.ok(by('ram').querySelector('option[value="ram-'+id+'"]').textContent.includes(label),id);
+    if(bw!==max){
+      input('bwEff',70);
+      assert.match(by('hw-note').textContent,/실효 53[.]76 GB\/s/);
+      const restored=dashboard(location.search);
+      assert.equal(restored.by('bw').value,'76.8');
+      assert.ok(restored.by('hw-note').textContent.includes(label));
+    }
+  }
+});
+
+test('Lab imports shipping values and retains an explicit legacy bandwidth override',async()=>{
+  const {by}=dashboard();
+  for(const [system,bw] of [['sm8750',76.8],['dimensity9500',76.8],['sm8750',84.8],['dimensity9500',85.3]]){
+    const current={system,ram:'ram-'+system,bw,bwEff:70};
+    const file=by('experiment-file');
+    file.files=[{size:500,text:async()=>JSON.stringify({schema:'moe-experiment/2',saved:[],rows:[],screen:'overview',current})}];
+    await file.onchange();
+    assert.equal(by('system').value,system);
+    assert.equal(Number(by('bw').value),bw);
+    assert.ok(by('hw-note').textContent.includes('76.8 GB/s (이론 최대 '));
+    if(bw!==76.8)assert.match(by('hw-details').textContent,/직접 변경/);
   }
 });

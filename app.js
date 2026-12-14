@@ -17,7 +17,8 @@
   computeUnit=Hardware.unit({system,precision});
   Hardware.precisionOptions(el('precision'),system);
   el('hardware-note').textContent=system==='custom'?'Enter effective phase rates.':
-   Hardware.describe(system,precision)+' · 이론 상한입니다. 실효 처리율은 아래에서 조정하세요.';
+   Hardware.describe(system,precision)+' · 연산 Peak는 이론 상한입니다. 실효 처리율은 아래에서 조정하세요.'+
+   (entry.device?' 출하 사양 · '+entry.device+' · '+Hardware.formatBandwidth(entry.bw,entry.theoreticalBw):'');
   for(const key of ['decodeTops','prefillTops']){
    const label=(key==='decodeTops'?'Decode':'Prefill')+' · '+computeUnit;
    document.querySelector('label[for="lab-'+key+'"]').textContent=label;

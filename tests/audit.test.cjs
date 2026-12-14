@@ -232,7 +232,7 @@ test('R2: Roofline rejects invalid overrides before computing or applying anythi
 });
 test('R2: Roofline labels manufacturer and numeric sources separately',()=>{
   const H=require('../hardware.js');
-  for(const id of ['sm8850','sm8750','a19pro','dimensity9500','rtx5090','rtxpro6000','thor','spark']){
+  for(const id of ['m3ultra','sm8850','sm8750','a19pro','dimensity9500','rtx5090','rtxpro6000','thor','spark']){
     const {doc}=roofline('?compute='+id);
     assert.equal(doc.querySelector('#compute-source').getAttribute('href'),H.COMPUTE[id].sourceUrl);
     assert.deepEqual([...doc.querySelectorAll('#compute-evidence a')].map(a=>a.getAttribute('href')),H.COMPUTE[id].evidenceUrls);
@@ -250,4 +250,21 @@ test('R3: Thor FP16 has no Roofline or apply link until the user supplies a Peak
   input.dispatchEvent(new doc.defaultView.Event('input'));
   const q=new URL(link.getAttribute('href'),'https://example.org').searchParams;
   assert.deepEqual(['system','precision','peak'].map(k=>q.get(k)),['thor','fp16','42.25']);
+});
+
+test('Roofline shows device bandwidth on compute and memory, and returns nominal GB/s to Lab',()=>{
+  for(const [id,[,bw,max,device]] of Object.entries(require('./hardware-targets.cjs'))){
+    const {doc,share}=roofline('?compute='+id+'&memory=ram-'+id+'&bwEff=70');
+    const label=bw+' GB/s (이론 최대 '+max+' GB/s)';
+    for(const selector of ['#compute-trust','#memory-notes','#platform-memory option[value="ram-'+id+'"]']){
+      assert.ok(doc.querySelector(selector).textContent.includes(label),id+' '+selector);
+    }
+    assert.ok(doc.querySelector('#memory-notes').textContent.includes(device),id);
+    if(bw!==max){
+      const q=new URL(doc.querySelector('#apply-hardware').getAttribute('href'),'https://example.org').searchParams;
+      assert.deepEqual([q.get('bw'),q.get('bwEff')],['76.8','70']);
+      assert.equal(share().get('memory'),'ram-'+id);
+      assert.equal(doc.querySelector('#metric-bw').textContent,'53.76');
+    }
+  }
 });

@@ -111,7 +111,7 @@ test('P1: applying a topology preset changes only mapped routing controls', () =
 
 test('P1: hardware presets use named product targets and only overwrite sourced fields', () => {
   const inventory = vm.runInContext(`Object.fromEntries(Object.entries(GUIDED_HW_PRESETS).map(([id, preset]) => [id, {
-    label: preset.label,
+    label: preset.label, device: preset.device, bw: preset.bw, theoreticalBw: preset.theoreticalBw,
     sourceUrls: preset.sourceUrls || [preset.sourceUrl],
     values: preset.values,
     manual: preset.manual
@@ -135,8 +135,19 @@ test('P1: hardware presets use named product targets and only overwrite sourced 
     'amd-radeon-ai-pro-r9700-32',
     'nvidia-jetson-agx-thor-128'
   ]);
-  for (const id of Object.keys(inventory)) assert.ok(html.includes('value="'+id+'"'));
-  for (const id of ['nvidia-rtx-pro-6000-96','amd-radeon-ai-pro-r9700-32']) {
+  for (const [id, preset] of Object.entries(inventory)) {
+    assert.ok(html.includes('value="'+id+'"'));
+    const { device, bw, theoreticalBw } = preset;
+    assert.ok(device?.trim() && bw > 0 && bw <= theoreticalBw, id);
+    const summary = vm.runInContext(`applyGuidedHardwarePreset('${id}'); $('hardwarePresetSummary').innerHTML`, sandbox);
+    assert.ok(summary.includes(device.replaceAll('"', '&quot;')), id);
+    assert.ok(summary.includes(`${bw} GB/s (이론 최대 ${theoreticalBw} GB/s)`), id);
+    if (bw !== theoreticalBw) assert.equal(elements.get('dramBW').value, '76.8');
+    if (id === 'apple-mac-studio-m3-ultra-512') {
+      for (const url of preset.sourceUrls) assert.ok(summary.includes('href="' + url + '"'));
+    }
+  }
+  for (const id of ['nvidia-rtx-5090-32','amd-radeon-pro-w7900-48','nvidia-rtx-pro-6000-96','amd-radeon-ai-pro-r9700-32']) {
     const result = vm.runInContext(`(() => {
       $('host').value='96'; $('dramBW').value='333'; $('pcieBW').value='21';
       applyGuidedHardwarePreset('${id}');
@@ -1455,19 +1466,10 @@ test('Audit E7: integrity results open outside expert-only controls in basic mod
 
 test('R2: mobile estimates and GPU whitepapers use separate, safe source links',()=>{
   const references={
-    "snapdragon-8-elite-gen-5": [
-        "https://arxiv.org/html/2606.13740v1"
-    ],
-    "snapdragon-8-elite": [
-        "https://arxiv.org/html/2606.13740v1"
-    ],
-    "mediatek-dimensity-9500": [
-        "https://nanoreview.net/en/soc/mediatek-dimensity-9500"
-    ],
-    "apple-a19-pro": [
-        "https://en.wikipedia.org/wiki/Apple_A19",
-        "https://nanoreview.net/en/soc/apple-a19-pro"
-    ],
+    "snapdragon-8-elite-gen-5": ["https://arxiv.org/html/2606.13740v1", "https://www.notebookcheck.net/Qualcomm-Snapdragon-8-Elite-Gen-5-for-Galaxy-Processor-Benchmarks-and-Specs.1271123.0.html"],
+    "snapdragon-8-elite": ["https://arxiv.org/html/2606.13740v1", "https://www.notebookcheck.net/Qualcomm-Snapdragon-8-Elite-for-Galaxy-Processor-Benchmarks-and-Specs.961308.0.html"],
+    "mediatek-dimensity-9500": ["https://www.techinsights.com/blog/dimensity-9500-debuts-arm-c1-cores-and-dual-npu", "https://www.vivo.com/en/products/param/x300-pro"],
+    "apple-a19-pro": ["https://en.wikipedia.org/wiki/Apple_A19", "https://www.notebookcheck.net/Apple-A19-Pro-Processor-Benchmarks-and-Specs.1126974.0.html"],
     "nvidia-rtx-5090-32": [
         "https://images.nvidia.com/aem-dam/Solutions/geforce/blackwell/nvidia-rtx-blackwell-gpu-architecture.pdf"
     ],
@@ -1486,8 +1488,8 @@ test('R2: mobile estimates and GPU whitepapers use separate, safe source links',
     assert.equal((summary.match(/href=/g)||[]).length,urls.length+1);
   }
   const malicious=vm.runInContext(`renderGuidedHardwarePresetSummary({
-    label:'X',sourced:'X',manual:'X',sourceUrl:'javascript:alert(1)',
-    evidenceUrls:['https://nanoreview.net/en/soc/apple-a19-pro','javascript:alert(2)'],
+    label:'X',device:'<img onerror=x>',sourced:'X',manual:'X',sourceUrl:'javascript:alert(1)',
+    evidenceUrls:['https://example.org/reference','javascript:alert(2)'],
     evidenceLabels:['<img onerror=x>','bad'],bandwidthNote:'<svg onload=x>'});
     $('hardwarePresetSummary').innerHTML`,sandbox);
   assert.doesNotMatch(malicious,/<svg|<img|javascript:/);

@@ -12,7 +12,7 @@
 const MOBILE_AP_SCHEMA = 'mobile-ap-roofline/v1';
 const EPS = 1e-12;
 
-function mobileEstimate(id, product, deviceFamily, npu, int8TOPS, theoreticalGBs, sourceUrl, references) {
+function mobileEstimate(id, product, deviceFamily, npu, int8TOPS, shippingGBs, theoreticalGBs, sourceUrl, references) {
   return Object.freeze({
     id, soc: product, product, deviceFamily, sourceUrl, ...references,
     cpu: Object.freeze({ name: 'CPU', peakOps: null, peakClockGHz: null, evidence: 'unknown',
@@ -23,23 +23,25 @@ function mobileEstimate(id, product, deviceFamily, npu, int8TOPS, theoreticalGBs
     npu: Object.freeze({ name: npu, peak: Object.freeze({ int8TOPS, int4TOPS: null, fp16TFLOPS: null, fp8TFLOPS: null }),
       precisions: Object.freeze(['int8']), evidence: 'third-party', evidenceUrls: references.evidenceUrls,
       note: 'Third-party INT8 estimate. The vendor does not publish this absolute rate. No TPS calibration.' }),
-    memory: Object.freeze({ theoreticalGBs, evidence: 'third-party-derived', ...references,
-      note: 'Estimated theoretical bandwidth. Calibrate efficiency separately.' }),
+    memory: Object.freeze({ shippingGBs, theoreticalGBs, evidence: 'third-party-derived', ...references,
+      note: '출하 사양 ' + shippingGBs + ' GB/s (이론 최대 ' + theoreticalGBs + ' GB/s) · 효율은 별도로 적용합니다.' }),
     officialRelative: Object.freeze({})
   });
 }
 
 const MOBILE_AP_HARDWARE = Object.freeze({
   dimensity_9500: mobileEstimate('dimensity_9500', 'MediaTek Dimensity 9500', 'Dimensity 9500', 'NPU 990',
-    100, 85.3, 'https://www.mediatek.com/products/smartphones/mediatek-dimensity-9500', {
-      evidenceUrls:["https://nanoreview.net/en/soc/mediatek-dimensity-9500"],
-      evidenceLabels:["NanoReview · Dimensity 9500"],
-      bandwidthNote:'100 INT8 TOPS · LPDDR5X 10667 MT/s × (4 × 16 bit) ÷ 8 ≈ 85.3 GB/s'
+    100, 76.8, 85.3, 'https://www.mediatek.com/products/smartphones/mediatek-dimensity-9500', {
+      device: "vivo X300 Pro (표준 16 GB · LPDDR5X Ultra)",
+      evidenceUrls:["https://www.techinsights.com/blog/dimensity-9500-debuts-arm-c1-cores-and-dual-npu", "https://www.vivo.com/en/products/param/x300-pro"],
+      evidenceLabels:["TechInsights · Dimensity 9500 NPU 990", "vivo X300 Pro · LPDDR5X Ultra"],
+      bandwidthNote:'100 INT8 TOPS · LPDDR5X Ultra 9600 MT/s × (4 × 16 bit) ÷ 8 = 76.8 GB/s · SoC 최대 10667 MT/s'
     }),
   apple_a19_pro: mobileEstimate('apple_a19_pro', 'Apple A19 Pro', 'iPhone 17 Pro / Pro Max', '16-core Neural Engine',
-    35, 76.8, 'https://www.apple.com/iphone-17-pro/specs/', {
-      evidenceUrls:["https://en.wikipedia.org/wiki/Apple_A19","https://nanoreview.net/en/soc/apple-a19-pro"],
-      evidenceLabels:["Wikipedia · Apple A19","NanoReview · Apple A19 Pro"],
+    35, 76.8, 76.8, 'https://www.apple.com/iphone-17-pro/specs/', {
+      device: "iPhone 17 Pro / 17 Pro Max (12 GB)",
+      evidenceUrls:["https://en.wikipedia.org/wiki/Apple_A19", "https://www.notebookcheck.net/Apple-A19-Pro-Processor-Benchmarks-and-Specs.1126974.0.html"],
+      evidenceLabels:["Wikipedia · Apple A19", "Notebookcheck · Apple A19 Pro"],
       bandwidthNote:'35 INT8 TOPS · 12 GB · LPDDR5X-9600 · 9.6 Gb/s × 64 bit ÷ 8 = 76.8 GB/s (제3자 추정치)'
     }),
   sm8750_galaxy: Object.freeze({

@@ -111,25 +111,51 @@ const MEM = {
   const nvidia='https://www.nvidia.com/en-us/';
   // Vendor product pages and the evidence for numerical estimates are distinct.
   const evidence={
+    x2extreme:{
+      evidenceUrls:["https://www.notebookcheck.net/Qualcomm-Snapdragon-X2-Elite-Extreme-Analysis-Benchmarks-Efficiency-Serious-rival-for-Apple-and-a-problem-for-AMD-Intel.1266974.0.html"],
+      evidenceLabels:["Notebookcheck · Zenbook A16 · LPDDR5X-9523"],
+      bandwidthNote:'LPDDR5X-9523 · 192-bit · 228 GB/s'
+    },
+    qualcomm80:{
+      evidenceUrls:["https://www.notebookcheck.net/Qualcomm-Snapdragon-X2-Elite-Extreme-Analysis-Benchmarks-Efficiency-Serious-rival-for-Apple-and-a-problem-for-AMD-Intel.1266974.0.html"],
+      evidenceLabels:["Notebookcheck · Zenbook A14 · LPDDR5X-9523"],
+      bandwidthNote:'LPDDR5X-9523 · 128-bit · 152 GB/s'
+    },
+    panther:{
+      evidenceUrls:["https://www.notebookcheck.net/Intel-Panther-Lake-Core-Ultra-X9-388H-performance-analysis-Outpaces-Arrow-Lake-and-exceeds-Zen-5-in-efficiency.1212583.0.html"],
+      evidenceLabels:["Notebookcheck · Core Ultra X9 388H"],
+      bandwidthNote:'LPDDR5X-9600 · 128-bit · 153.6 GB/s'
+    },
+    lunar:{
+      evidenceUrls:["https://www.notebookcheck.net/Intel-Core-Ultra-9-288V-Processor-Benchmarks-and-Specs.856335.0.html"],
+      evidenceLabels:["Notebookcheck · Core Ultra 9 288V"],
+      bandwidthNote:'LPDDR5X-8533 · 128-bit · 136.5 GB/s'
+    },
     sm8850:{
-      evidenceUrls:["https://arxiv.org/html/2606.13740v1"],
-      evidenceLabels:["arXiv:2606.13740 · SM8850 Hexagon NPU profiling"],
-      bandwidthNote:'89.4 INT8 TOPS · LPDDR5X 5300 MHz × 2 × (4 × 16 bit) ÷ 8 ≈ 84.8 GB/s'
+      evidenceUrls:["https://arxiv.org/html/2606.13740v1", "https://www.notebookcheck.net/Qualcomm-Snapdragon-8-Elite-Gen-5-for-Galaxy-Processor-Benchmarks-and-Specs.1271123.0.html"],
+      evidenceLabels:["arXiv:2606.13740 · SM8850 Hexagon NPU profiling", "Notebookcheck · Snapdragon 8 Elite Gen 5 for Galaxy"],
+      bandwidthNote:'89.4 INT8 TOPS · 16 GB 구성 · 5300 MHz × 2 × (4 × 16 bit) ÷ 8 ≈ 84.8 GB/s'
     },
     sm8750:{
-      evidenceUrls:["https://arxiv.org/html/2606.13740v1"],
-      evidenceLabels:["arXiv:2606.13740 · SM8750 Hexagon NPU profiling"],
-      bandwidthNote:'65.25 INT8 TOPS · LPDDR5X 5300 MHz × 2 × (4 × 16 bit) ÷ 8 ≈ 84.8 GB/s'
+      evidenceUrls:["https://arxiv.org/html/2606.13740v1", "https://www.notebookcheck.net/Qualcomm-Snapdragon-8-Elite-for-Galaxy-Processor-Benchmarks-and-Specs.961308.0.html"],
+      evidenceLabels:["arXiv:2606.13740 · SM8750 Hexagon NPU profiling", "Notebookcheck · Snapdragon 8 Elite for Galaxy"],
+      bandwidthNote:'65.25 INT8 TOPS · LPDDR5X-9600 · 4800 MHz × 2 × (4 × 16 bit) ÷ 8 = 76.8 GB/s · SoC 최대 5300 MHz'
     },
     dimensity9500:{
-      evidenceUrls:["https://nanoreview.net/en/soc/mediatek-dimensity-9500"],
-      evidenceLabels:["NanoReview · Dimensity 9500"],
-      bandwidthNote:'100 INT8 TOPS · LPDDR5X 10667 MT/s × (4 × 16 bit) ÷ 8 ≈ 85.3 GB/s'
+      evidenceUrls:["https://www.techinsights.com/blog/dimensity-9500-debuts-arm-c1-cores-and-dual-npu", "https://www.vivo.com/en/products/param/x300-pro"],
+      evidenceLabels:["TechInsights · Dimensity 9500 NPU 990", "vivo X300 Pro · LPDDR5X Ultra"],
+      bandwidthNote:'100 INT8 TOPS · LPDDR5X Ultra 9600 MT/s × (4 × 16 bit) ÷ 8 = 76.8 GB/s · SoC 최대 10667 MT/s'
     },
     a19pro:{
-      evidenceUrls:["https://en.wikipedia.org/wiki/Apple_A19","https://nanoreview.net/en/soc/apple-a19-pro"],
-      evidenceLabels:["Wikipedia · Apple A19","NanoReview · Apple A19 Pro"],
+      evidenceUrls:["https://en.wikipedia.org/wiki/Apple_A19", "https://www.notebookcheck.net/Apple-A19-Pro-Processor-Benchmarks-and-Specs.1126974.0.html"],
+      evidenceLabels:["Wikipedia · Apple A19", "Notebookcheck · Apple A19 Pro"],
       bandwidthNote:'35 INT8 TOPS · 12 GB · LPDDR5X-9600 · 9.6 Gb/s × 64 bit ÷ 8 = 76.8 GB/s (제3자 추정치)'
+    },
+    m3ultra:{
+      sourceLabel:"Apple Support · 819 GB/s",
+      evidenceUrls:["https://www.apple.com/newsroom/2025/03/apple-reveals-m3-ultra-taking-apple-silicon-to-a-new-extreme/"],
+      evidenceLabels:["Apple Newsroom · M3 Ultra 512 GB"],
+      bandwidthNote:'Apple Support · M3 Ultra 819 GB/s'
     },
     rtx5090:{
       evidenceUrls:["https://images.nvidia.com/aem-dam/Solutions/geforce/blackwell/nvidia-rtx-blackwell-gpu-architecture.pdf"],
@@ -152,6 +178,9 @@ const MEM = {
       bandwidthNote:'GDDR7 ECC 512-bit · 1792 GB/s'
     }
   };
+  function formatBandwidth(bw,theoreticalBw){
+    return bw+' GB/s'+(theoreticalBw==null?'':' (이론 최대 '+theoreticalBw+' GB/s)');
+  }
   const PEAK_MIN=0.01, PEAK_MAX=100000;
   const validPeak=value=>Number.isFinite(value)&&value>=PEAK_MIN&&value<=PEAK_MAX;
   function normalizePrecision(system,key){
@@ -159,7 +188,7 @@ const MEM = {
     return Object.hasOwn(COMPUTE,system)?COMPUTE[system].defaultPrecision:COMPUTE.custom.defaultPrecision;
   }
   // Specify dense and sparse independently. No precision inherits a rate from another.
-  function add(id,name,group,source,sourceUrl,defaultPrecision,rates,note,memory,bw,bus,servingId){
+  function add(id,name,group,source,sourceUrl,defaultPrecision,rates,note,memory,bw,bus,servingId,device,theoreticalBw=bw){
     const platform=Boolean(servingId), estimated=group===phone;
     const confidence=estimated?'third-party':'official';
     const refs=evidence[id]||{};
@@ -178,60 +207,77 @@ const MEM = {
     const p=precisions[defaultPrecision];
     const ram=platform?'ram-'+id:id==='h200'?'hbm':id==='b200'?'hbmB':undefined;
     if(platform)MEM[ram]={name:bus+' · '+memory+' GB',family:'dram',kind:'ON-DEVICE · '+bus,
-      capacity:memory,bw,source,sourceUrl,confidence,platform:id,...refs,
-      note:name+' · '+bus+' · '+memory+' GB / '+bw+' GB/s'+(estimated?' · 제3자 추정치':'')};
+      capacity:memory,bw,theoreticalBw,device,source,sourceUrl,confidence,platform:id,...refs,
+      note:device+' · '+bus+' · '+memory+' GB / '+formatBandwidth(bw,theoreticalBw)+(estimated?' · 제3자 추정치':'')};
     names[id]=name;
-    COMPUTE[id]={name,group,source,sourceUrl,defaultPrecision,precisions,ram,servingId,...refs,
+    COMPUTE[id]={name,group,source,sourceUrl,defaultPrecision,precisions,ram,servingId,device,theoreticalBw,...refs,
       peak:rate(p),prec:p.label+' '+p.unit,note,confidence:p.confidence,
       memory:memory??MEM[ram]?.capacity,bw:bw??MEM[ram]?.bw};
     if(['halo','spark','edge','large'].includes(id))systems[id]={name,memory,bw,peak:rate(p)};
   }
   add('x2extreme','Snapdragon X2 Elite Extreme',ai,'Qualcomm',qualcomm,'int8',{int8:[80]},
-    'Hexagon NPU · LPDDR5X-9523',64,228,'LPDDR5X 192-bit','snapdragon-x2-elite-extreme');
+    'Hexagon NPU · LPDDR5X-9523',64,228,'LPDDR5X 192-bit','snapdragon-x2-elite-extreme',
+    "ASUS Zenbook A16 (UX3607 · X2E-94/96-100)");
   add('qualcomm80','Snapdragon X2 Elite',ai,'Qualcomm',qualcomm,'int8',{int8:[80]},
-    'Hexagon NPU · LPDDR5X-9523',64,152,'LPDDR5X 128-bit','snapdragon-x2-elite');
+    'Hexagon NPU · LPDDR5X-9523',64,152,'LPDDR5X 128-bit','snapdragon-x2-elite',
+    "ASUS Zenbook A14 (UX3704NA · X2E-88-100)");
   add('halo','AMD Ryzen AI Max+ 395 · Strix Halo',ai,'AMD',
-    'https://www.amd.com/en/products/processors/desktops/ryzen/ryzen-ai-halo/ryzen-ai-max-plus-395.html',
+    'https://www.amd.com/en/products/processors/laptop/ryzen/ai-300-series/amd-ryzen-ai-max-plus-395.html',
     'fp16',{fp16:[60],int8:[50,null,'XDNA 2 NPU · 플랫폼 합산 수치 제외']},
-    'Radeon 8060S · FP16 · 40 CU',128,256,'LPDDR5X 256-bit','amd-ryzen-ai-max-plus-395');
+    'Radeon 8060S · FP16 · 40 CU',128,256,'LPDDR5X 256-bit','amd-ryzen-ai-max-plus-395',
+    "ASUS ROG Flow Z13 (2025) / HP ZBook Ultra G1a");
   add('panther','Intel Core Ultra Series 3 (Panther Lake)',ai,'Intel',
     'https://www.intel.com/content/www/us/en/products/details/processors/core-ultra.html','int8',{int8:[120]},
-    'Arc Xe3 XMX GPU · 대역폭은 9600 MT/s × 128-bit 기준',64,153.6,'LPDDR5X 128-bit','intel-panther-lake');
+    'Arc Xe3 XMX GPU · 대역폭은 9600 MT/s × 128-bit 기준',64,153.6,'LPDDR5X 128-bit','intel-panther-lake',
+    "ASUS Zenbook Duo (UX8407) / Lenovo Yoga Slim 7i Ultra (Core Ultra X9 388H)");
   add('lunar','Intel Core Ultra Series 2 (Lunar Lake)',ai,'Intel',
     'https://www.intel.com/content/www/us/en/products/details/processors/core-ultra/series-2.html','int8',{int8:[67]},
-    '288V Arc Xe2 XMX GPU · 대역폭은 8533 MT/s × 128-bit 기준',32,136.5,'LPDDR5X 128-bit','intel-lunar-lake');
+    '288V Arc Xe2 XMX GPU · 대역폭은 8533 MT/s × 128-bit 기준',32,136.5,'LPDDR5X 128-bit','intel-lunar-lake',
+    "ASUS Zenbook S 14 (UX5406 · Core Ultra 9 288V)");
   add('m5max','Apple M5 Max (128 GB)',ai,'Apple','https://support.apple.com/en-us/126318',
-    'fp16',{},'40-core GPU · Neural Engine · Peak 미공개',128,614,'LPDDR5X','apple-macbook-pro-m5-max-128');
+    'fp16',{},'40-core GPU · Neural Engine · Peak 미공개',128,614,'LPDDR5X','apple-macbook-pro-m5-max-128',
+    "MacBook Pro 16\" (M5 Max · 40-core GPU · 128 GB)");
 
   add('sm8850','Snapdragon 8 Elite Gen 5',phone,'Qualcomm',snapdragon+'snapdragon-8-elite-gen-5',
-    'int8',{int8:[89.4]},'Hexagon NPU · 공식 자료는 세대 간 개선율만 공개',16,84.8,'LPDDR5X 64-bit','snapdragon-8-elite-gen-5');
+    'int8',{int8:[89.4]},'Hexagon NPU · 공식 자료는 세대 간 개선율만 공개',16,84.8,'LPDDR5X 64-bit','snapdragon-8-elite-gen-5',
+    "Samsung Galaxy S26 Ultra / OnePlus 15 (16 GB)");
   add('sm8750','Snapdragon 8 Elite',phone,'Qualcomm',snapdragon+'snapdragon-8-elite-mobile-platform',
-    'int8',{int8:[65.25]},'Hexagon NPU · 공식 자료는 세대 간 개선율만 공개',16,84.8,'LPDDR5X 64-bit','snapdragon-8-elite');
+    'int8',{int8:[65.25]},'Hexagon NPU · 공식 자료는 세대 간 개선율만 공개',16,76.8,'LPDDR5X 64-bit','snapdragon-8-elite',
+    "Samsung Galaxy S25 Ultra",84.8);
   add('dimensity9500','MediaTek Dimensity 9500',phone,'MediaTek','https://www.mediatek.com/products/smartphones/mediatek-dimensity-9500',
-    'int8',{int8:[100]},'NPU 990 · 공식 자료는 구조와 세대 간 개선율만 공개',16,85.3,'LPDDR5X 64-bit','mediatek-dimensity-9500');
+    'int8',{int8:[100]},'NPU 990 · 공식 자료는 구조와 세대 간 개선율만 공개',16,76.8,'LPDDR5X 64-bit','mediatek-dimensity-9500',
+    "vivo X300 Pro (표준 16 GB · LPDDR5X Ultra)",85.3);
   add('a19pro','Apple A19 Pro',phone,'Apple','https://www.apple.com/iphone-17-pro/specs/',
-    'int8',{int8:[35]},'iPhone 17 Pro · 16-core Neural Engine · 공식 Peak 미공개',12,76.8,'LPDDR5X-9600','apple-a19-pro');
+    'int8',{int8:[35]},'iPhone 17 Pro · 16-core Neural Engine · 공식 Peak 미공개',12,76.8,'LPDDR5X-9600','apple-a19-pro',
+    "iPhone 17 Pro / 17 Pro Max (12 GB)");
 
   add('m3ultra','Apple M3 Ultra (512 GB)',workstation,'Apple','https://support.apple.com/en-us/122211',
-    'fp16',{},'80-core GPU · Neural Engine · Peak 미공개',512,819,'LPDDR5','apple-mac-studio-m3-ultra-512');
+    'fp16',{},'80-core GPU · Neural Engine · Peak 미공개',512,819,'LPDDR5','apple-mac-studio-m3-ultra-512',
+    "Mac Studio (M3 Ultra · 80-core GPU · 512 GB)");
   add('spark','NVIDIA DGX Spark (GB10)',workstation,'NVIDIA',nvidia+'products/workstations/dgx-spark/',
-    'int4',{int4:[500,1000]},'GB10 · FP4 Tensor',128,273,'LPDDR5X 256-bit','nvidia-dgx-spark-128');
+    'int4',{int4:[500,1000]},'GB10 · FP4 Tensor',128,273,'LPDDR5X 256-bit','nvidia-dgx-spark-128',
+    "NVIDIA DGX Spark (GB10 · 128 GB)");
   add('rtx5090','NVIDIA GeForce RTX 5090 (32 GB)',workstation,'NVIDIA',
     nvidia+'geforce/graphics-cards/50-series/rtx-5090/','fp16',
     {fp16:[209.5,419],fp8:[419,838],int8:[838,1676,'Tensor · INT32 누적'],int4:[1676,3352,'FP4 Tensor']},
-    'Tensor · FP32 누적',32,1792,'GDDR7 512-bit','nvidia-rtx-5090-32');
+    'Tensor · FP32 누적',32,1792,'GDDR7 512-bit','nvidia-rtx-5090-32',
+    "NVIDIA GeForce RTX 5090 (32 GB)");
   add('rtxpro6000','NVIDIA RTX PRO 6000 Blackwell Workstation (96 GB)',workstation,'NVIDIA',
     nvidia+'products/workstations/professional-desktop-gpus/rtx-pro-6000/','int4',
     {fp16:[503.8,1007.6],fp8:[1007.6,2015.2],int8:[1007.6,2015.2],
       int4:[2015.2,4030.4,'600W Workstation Edition · FP4 Tensor · 제품 페이지 반올림 표기 4,000 TOPS sparse']},
-    '600W Workstation Edition · Tensor · Appendix A, Table 4',96,1792,'GDDR7 ECC 512-bit','nvidia-rtx-pro-6000-96');
+    '600W Workstation Edition · Tensor · Appendix A, Table 4',96,1792,'GDDR7 ECC 512-bit','nvidia-rtx-pro-6000-96',
+    "NVIDIA RTX PRO 6000 Blackwell Workstation (600W · 96 GB)");
   add('r9700','AMD Radeon AI PRO R9700 (32 GB)',workstation,'AMD',amd+'radeon-ai-pro/ai-9000-series/amd-radeon-ai-pro-r9700.html',
-    'fp16',{fp16:[191,383],fp8:[383,766],int8:[383,766],int4:[766,1531]},'RDNA 4 Matrix',32,640,'GDDR6 256-bit','amd-radeon-ai-pro-r9700-32');
+    'fp16',{fp16:[191,383],fp8:[383,766],int8:[383,766],int4:[766,1531]},'RDNA 4 Matrix',32,640,'GDDR6 256-bit','amd-radeon-ai-pro-r9700-32',
+    "AMD Radeon AI PRO R9700 (32 GB)");
   add('w7900','AMD Radeon PRO W7900 (48 GB)',workstation,'AMD',amd+'radeon-pro/w7900.html',
-    'fp16',{fp16:[123],int8:[123],int4:[245]},'RDNA 3 Matrix',48,864,'GDDR6 ECC','amd-radeon-pro-w7900-48');
+    'fp16',{fp16:[123],int8:[123],int4:[245]},'RDNA 3 Matrix',48,864,'GDDR6 ECC','amd-radeon-pro-w7900-48',
+    "AMD Radeon PRO W7900 (48 GB)");
   add('thor','NVIDIA Jetson AGX Thor (128 GB)',workstation,'NVIDIA',nvidia+'autonomous-machines/embedded-systems/jetson-thor/',
     'int4',{fp8:[517,1035],int8:[517,1035,'DS-11945-001 각주 5 · FP8 TFLOPS = INT8 TOPS'],int4:[1035,2070]},
-    'Jetson T5000 · MAXN 130W',128,273,'LPDDR5X 256-bit','nvidia-jetson-agx-thor-128');
+    'Jetson T5000 · MAXN 130W',128,273,'LPDDR5X 256-bit','nvidia-jetson-agx-thor-128',
+    "NVIDIA Jetson AGX Thor Developer Kit (T5000 · MAXN 130W · 128 GB)");
 
   add('edge','Mobile · 16 GB','Systems','Lab model',null,'int8',{int8:[45]},'기존 가상 시스템 가정',16,85);
   add('large','Unified · 512 GB','Systems','Lab model',null,'int8',{int8:[120]},'기존 가상 시스템 가정',512,800);
@@ -272,7 +318,7 @@ const MEM = {
     else link.removeAttribute('href');
   }
   function renderSources(product,extra,entry){
-    sourceLink(product,entry.sourceUrl?entry.source+' 제품 정보':entry.source,entry.sourceUrl);
+    sourceLink(product,entry.sourceUrl?entry.sourceLabel||entry.source+' 제품 정보':entry.source,entry.sourceUrl);
     extra.replaceChildren();
     if(!entry.evidenceUrls)return;
     extra.append(' · '+entry.bandwidthNote);
@@ -354,7 +400,7 @@ const MEM = {
     }
     return values;
   }
-  return {PEAK_MIN,PEAK_MAX,validPeak,normalizePrecision,renderSources,MEM,COMPUTE,systems,names,formats,precisionFor,rate,describe,sourceLink,precisionOptions,ramIDs,flashIDs,mobile,unit,device,configure,restoreInputs,effective,roof,fromRoof};
+  return {PEAK_MIN,PEAK_MAX,validPeak,normalizePrecision,formatBandwidth,renderSources,MEM,COMPUTE,systems,names,formats,precisionFor,rate,describe,sourceLink,precisionOptions,ramIDs,flashIDs,mobile,unit,device,configure,restoreInputs,effective,roof,fromRoof};
 })();
 if(typeof module!=='undefined')module.exports=Hardware;
 // END GENERATED HARDWARE
@@ -436,8 +482,8 @@ function calcPrefill(model,memKey=state.memory,B=state.batch,baseline=false){
 function el(type,attrs={},html=''){const x=document.createElement(type);Object.entries(attrs).forEach(([k,v])=>x.setAttribute(k,v));x.innerHTML=html;return x;}
 function init(){const grid=$('#mem-grid');['flash','dram','hbf'].forEach((family)=>{const labels={flash:'01 / STORAGE & INTERCONNECT',dram:'02 / DRAM & HBM',hbf:'03 / HIGH BANDWIDTH FLASH'};grid.append(el('div',{class:'memory-group-label'},labels[family]));Object.entries(MEM).filter(([_,m])=>m.family===family&&!m.platform).forEach(([key,m])=>{const b=el('button',{class:'mem-btn','data-mem':key,type:'button'},`<strong>${escapeHTML(m.name)}</strong><small>${fmt(m.bw)} GB/s · ${fmt(m.capacity,0)}GB</small>`);b.addEventListener('click',()=>{state.memory=key;state.bwOverride=null;state.capOverride=null;sync();render()});grid.append(b)})});
  const cmp=$('#compute');let group='';Object.entries(COMPUTE).forEach(([key,c])=>{if(c.group!==group){group=c.group;cmp.append(el('optgroup',{label:group}))}cmp.lastChild.append(el('option',{value:key},escapeHTML(c.name)))});
- Object.entries(MEM).forEach(([key,m])=>$('#baseline').append(el('option',{value:key},escapeHTML(m.name))));
- for(const [key,m] of Object.entries(MEM))if(m.platform)$('#platform-memory').append(el('option',{value:key},escapeHTML(COMPUTE[m.platform].name+' · '+m.bw+' GB/s')));
+ Object.entries(MEM).forEach(([key,m])=>$('#baseline').append(el('option',{value:key},escapeHTML(m.platform?m.name+' · '+Hardware.formatBandwidth(m.bw,m.theoreticalBw):m.name))));
+ for(const [key,m] of Object.entries(MEM))if(m.platform)$('#platform-memory').append(el('option',{value:key},escapeHTML(COMPUTE[m.platform].name+' · '+Hardware.formatBandwidth(m.bw,m.theoreticalBw))));
  $('#platform-memory').addEventListener('change',e=>{
    state.memory=e.target.value;state.capOverride=null;state.bwOverride=null;sync();render();
  });
@@ -542,7 +588,8 @@ function render(){
  $('#peak-override').setAttribute('aria-invalid',String(invalid));
  $('#share').disabled=invalid;
  updateLabLink();const m=mprops(),c=cprops();$$('#mem-grid .mem-btn').forEach(b=>b.classList.toggle('selected',b.dataset.mem===state.memory));$('#mem-kind').textContent=m.kind;$('#memory-notes').textContent=m.note;$('#compute-note').textContent=c.note;
- $('#compute-trust').textContent=Hardware.describe(state.compute,state.precision,c.peak);
+ $('#compute-trust').textContent=Hardware.describe(state.compute,state.precision,c.peak)+
+   (c.device?' · 출하 사양 '+c.device+' · '+Hardware.formatBandwidth(c.bw,c.theoreticalBw):'');
  Hardware.renderSources($('#compute-source'),$('#compute-evidence'),c);
  $$('[data-unit]').forEach(n=>n.textContent=c.unit);
  if(!c.peak)$('#peak-override').closest('details').open=true;
@@ -551,7 +598,7 @@ function render(){
   $('#results').innerHTML=metrics.map((r,i)=>{const p=prefills[i];return `<button class="result ${state.selected===r.model.id?'active':''}" style="--c:${r.model.color}" data-model="${r.model.id}" aria-pressed="${state.selected===r.model.id}"><div class="result-name"><span class="dot"></span>${escapeHTML(r.model.name)}${r.model.id===DEFAULT.selected?'<span class="badge">Main model</span>':''}</div><div class="result-meta">${escapeHTML(r.model.desc)}</div><div class="result-pair"><div class="result-kpi"><label>PREFILL · INPUT</label><strong>${fmt(p.tps)}</strong><small>tok/s · B${state.batch} · ${state.promptTokens} tokens</small></div><div class="result-kpi"><label>DECODE · OUTPUT</label><strong>${fmt(r.tps)}</strong><small>tok/s · B${state.batch}</small></div></div><div class="result-foot"><span class="result-status ${!r.fits||!p.fits?'warn':'good'}">${!Number.isFinite(r.tps)?'컴퓨트 수치 필요':r.fits&&p.fits?'용량 충족':'용량 초과 · 가정치'}</span><span class="result-secondary">Prefill ${fmt(p.stepSec)}s · TPOT ${fmt(r.stepSec*1000)}ms</span></div></button>`}).join('');
   $$('#results .result').forEach(b=>b.addEventListener('click',()=>{state.selected=b.dataset.model;render()}));
  $('#model-body').innerHTML=metrics.map((decode,i)=>prefills[i].requiredGB>decode.requiredGB?prefills[i]:decode).map(r=>`<tr><td><span class="model-dot" style="background:${r.model.color}"></span>${r.model.short}</td><td>${r.model.mainB+r.model.extraB}B</td><td>${r.model.activeB}B</td><td>${fmt(r.requiredGB)} GB</td><td><span class="fitflag ${r.fits?'yes':'no'}">${r.fits?'충족':'초과'}</span></td></tr>`).join('');
- $('#metric-bw').textContent=fmt(m.bw*state.bwEff/100);$('#metric-peak').textContent=c.peak?Number((c.peak*state.computeEff/100).toPrecision(6)).toLocaleString('en-US',{maximumFractionDigits:6}):'—';
+ $('#metric-bw').textContent=(m.bw*state.bwEff/100).toLocaleString('en-US',{maximumFractionDigits:2});$('#metric-peak').textContent=c.peak?Number((c.peak*state.computeEff/100).toPrecision(6)).toLocaleString('en-US',{maximumFractionDigits:6}):'—';
  $('#metric-ridge').textContent=c.peak?fmt(c.peak*state.computeEff/100*1000/(m.bw*state.bwEff/100)):'—';
  $('#sweep-name').textContent=MODELS.find(x=>x.id===state.selected).name;
  const picked=metrics.find(x=>x.model.id===state.selected),base=calc(picked.model,state.baseline,state.batch,true);const ratio=picked.tps/base.tps;

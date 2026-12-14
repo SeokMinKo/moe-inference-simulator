@@ -1,5 +1,6 @@
 const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
+const screenshots = require('node:os').tmpdir();
 const url = process.env.LAB_URL || 'http://127.0.0.1:8844/';
 (async () => {
   const browser = await chromium.launch({ executablePath: process.env.CHROME, args: ['--no-sandbox'] });
@@ -7,6 +8,9 @@ const url = process.env.LAB_URL || 'http://127.0.0.1:8844/';
     for (const width of [1440, 1024, 375]) {
       const page = await browser.newPage({ viewport: { width, height: 950 } });
       const errors = [];
+      page.on('response', response => {
+        if (response.status() === 404) errors.push('404 ' + response.url());
+      });
       page.on('pageerror', (e) => errors.push(e.message));
       page.on('console', (m) => {
         if (m.type() === 'error') errors.push(m.text());
@@ -104,12 +108,12 @@ const url = process.env.LAB_URL || 'http://127.0.0.1:8844/';
       assert.equal(await page.locator('#itl-cursor, #system-flow .floorplan').count(), 0);
       assert.ok(await page.locator('#motion').isDisabled());
       await page.goto(url);
-      await page.screenshot({ path: '/tmp/overview' + width + '.png', fullPage: true });
+      await page.screenshot({ path: screenshots + '/overview' + width + '.png', fullPage: true });
       await page.click('[data-view="workloads"]');
       await fits();
       assert.equal(await page.locator('svg.plot').count(), 4);
       assert.match(await page.innerText('main'), /8,191/);
-      await page.screenshot({ path: '/tmp/workloads' + width + '.png', fullPage: true });
+      await page.screenshot({ path: screenshots + '/workloads' + width + '.png', fullPage: true });
       await page.click('[data-profile="SILO"]');
       assert.equal(await page.inputValue('#output'), '4096');
       await page.click('[data-view="storage"]');
@@ -126,12 +130,12 @@ const url = process.env.LAB_URL || 'http://127.0.0.1:8844/';
       assert.equal(await page.inputValue('#scaleMetric'), 'tpot');
       assert.equal(await page.inputValue('#profile'), 'SILO');
       assert.equal(await page.inputValue('#batch'), '4');
-      await page.screenshot({ path: '/tmp/scaling' + width + '.png', fullPage: true });
+      await page.screenshot({ path: screenshots + '/scaling' + width + '.png', fullPage: true });
       await page.click('[data-view="overview"]');
       await page.selectOption('#pressure', 'kv');
       assert.equal(await page.inputValue('#pressure'), 'kv');
       await page.selectOption('#pressure', 'weights');
-      await page.screenshot({ path: '/tmp/lab' + width + '.png', fullPage: true });
+      await page.screenshot({ path: screenshots + '/lab' + width + '.png', fullPage: true });
       const config = async () => {
         if (width < 850) await page.click('#settings');
       };
@@ -390,7 +394,7 @@ const url = process.env.LAB_URL || 'http://127.0.0.1:8844/';
         if(attempt)await page.reload();
         await checkValues({system:'sm8850',precision:'int8',peak:89.4});
         assert.equal(new URL(page.url()).searchParams.get('precision'),'int8');
-        assert.equal(await page.getAttribute('#hw-evidence-links a','href'),'https://arxiv.org/html/2606.13740v1');
+        assert.equal(await page.locator('#hw-evidence-links a').first().getAttribute('href'),'https://arxiv.org/html/2606.13740v1');
       }
       await page.goto(url+'roofline-lab/?compute=rtx5090&precision=garbage&peakOverride=100001');
       await checkValues({'compute-precision':'fp16','peak-override':100001});
@@ -420,6 +424,75 @@ const url = process.env.LAB_URL || 'http://127.0.0.1:8844/';
       assert.equal(new URL(page.url()).searchParams.get('precision'),'int8');
       await page.goto(url + 'batch.html');
       assert.equal(await page.innerText('#lab-tps'), '18.26');
+      const appleLinks = async selector => {
+        const links = page.locator(selector);
+        for (const href of [
+          'https://support.apple.com/en-us/122211',
+          'https://www.apple.com/newsroom/2025/03/apple-reveals-m3-ultra-taking-apple-silicon-to-a-new-extreme/',
+        ]) {
+          const link = links.and(page.locator('a[href="' + href + '"]'));
+          assert.ok(await link.isVisible(), selector + ' ' + href);
+        }
+      };
+      for (const [system, servingId, bw, max] of [
+        ['sm8750', 'snapdragon-8-elite', 76.8, 84.8],
+        ['dimensity9500', 'mediatek-dimensity-9500', 76.8, 85.3],
+        ['m3ultra', 'apple-mac-studio-m3-ultra-512', 819, 819],
+      ]) {
+        const label = bw + ' GB/s (이론 최대 ' + max + ' GB/s)';
+        const apple = system === 'm3ultra';
+        await page.goto(url + '?system=' + system + '&bwEff=70');
+        await config();
+        await checkValues({system, bw, bwEff:70});
+        assert.ok(await page.isVisible('#hw-note'));
+        assert.ok((await page.innerText('#hw-note')).includes(label));
+        assert.ok((await page.textContent('#ram option:checked')).includes(label));
+        await page.click('#hw-note');
+        assert.ok((await page.innerText('#hw-details')).includes(label));
+        if (apple) await appleLinks('#hw-source, #hw-evidence-links a');
+        else {
+          assert.match(await page.innerText('#hw-note'), /실효 53[.]76 GB\/s/);
+          await done();
+          const saving = page.waitForEvent('download');
+          await page.click('#save-json');
+          const saved = await (await saving).path();
+          const current = JSON.parse(require('node:fs').readFileSync(saved, 'utf8')).current;
+          assert.deepEqual([current.system, current.bw, current.bwEff], [system, bw, 70]);
+          await page.goto(url);
+          await page.setInputFiles('#experiment-file', saved);
+          await page.waitForFunction(id => document.getElementById('system').value === id, system);
+          await checkValues({system, bw, bwEff:70});
+          await page.reload();
+          await config();
+          await checkValues({system, bw, bwEff:70});
+        }
+        await fits();
+        if (apple) await page.goto(url + 'roofline-lab/?compute=m3ultra');
+        else await roofLink.click();
+        await checkValues({compute:system, 'platform-memory':'ram-' + system});
+        for (const selector of ['#compute-trust', '#memory-notes', '#platform-memory option:checked']) {
+          assert.ok((await page.textContent(selector)).includes(label), selector);
+        }
+        if (apple) await appleLinks('#compute-source, #compute-evidence a');
+        else {
+          assert.equal(await page.innerText('#metric-bw'), '53.76');
+          await page.click('#apply-hardware');
+          await page.waitForSelector('#system-flow .floorplan');
+          await checkValues({system, bw, bwEff:70});
+        }
+        for (const file of ['batch.html', 'moe-inference-simulator.html']) {
+          await page.goto(url + file + '?system=' + system);
+          await checkValues({'lab-system':system, 'lab-dramBW':bw});
+          assert.ok((await page.innerText('#lab-hardware-note')).includes(label));
+          if (apple) await appleLinks('#lab-hardware-links a');
+          await fits();
+        }
+        await page.goto(url + 'serving/index.html');
+        await page.selectOption('#hardwarePreset', servingId);
+        assert.ok((await page.innerText('#hardwarePresetSummary')).includes(label));
+        if (apple) await appleLinks('#hardwarePresetSummary a');
+        await fits();
+      }
       assert.deepEqual(errors, []);
       console.log('OK', width);
       await page.close();

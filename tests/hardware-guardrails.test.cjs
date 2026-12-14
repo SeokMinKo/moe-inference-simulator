@@ -7,8 +7,12 @@ const {boot}=require('./dom-helper.cjs');
 const targets=require('./hardware-targets.cjs');
 
 test('platform memory, per-format dense peaks and sparse metadata match the approved table',()=>{
-  for(const [system,[memory,bw,precision,dense,sparse=[]]] of Object.entries(targets)){
+  for(const [system,[memory,bw,theoreticalBw,device,precision,dense,sparse=[]]] of Object.entries(targets)){
     const c=H.COMPUTE[system], v=H.configure(Lab.defaults,{system});
+    for(const entry of [c,H.MEM[c.ram]]){
+      assert.deepEqual([entry.bw,entry.theoreticalBw,entry.device],[bw,theoreticalBw,device],system);
+      assert.ok(entry.bw>0&&entry.bw<=entry.theoreticalBw&&entry.device.trim(),system);
+    }
     assert.deepEqual([v.memory,v.bw,v.precision],[memory,bw,precision],system);
     for(const [i,key] of ['fp16','fp8','int8','int4'].entries()){
       const p=c.precisions[key],next=H.configure(v,{precision:key});
@@ -42,6 +46,7 @@ test('new mobile entries are estimates without measurement anchors',()=>{
     assert.equal(h.npu.peak.int8TOPS,peak);
     assert.equal(h.npu.evidence,'third-party');
     assert.equal(h.memory.theoreticalGBs,bw);
+    assert.equal(h.memory.shippingGBs,76.8);
     assert.equal(h.cpu.peakOps,null);
     assert.equal(h.gpu.peak.fp16TFLOPS,null);
     assert.ok(!mobile.MOBILE_AP_MEASUREMENTS.some(m=>m.hardwareId===id));
@@ -129,7 +134,7 @@ test('R2: Batch restores direct and nested precision and links estimate sources 
   assert.equal(el('precision').value,'int8');
   assert.equal(location.searchParams.get('precision'),'int8');
   assert.equal(Number(el('decodeTops').value),89.4);
-  for(const system of ['sm8750','sm8850','a19pro','dimensity9500','rtx5090','rtxpro6000','thor','spark']){
+  for(const system of ['m3ultra','sm8750','sm8850','a19pro','dimensity9500','rtx5090','rtxpro6000','thor','spark']){
     set('system',system);
     const c=H.COMPUTE[system];
     const links=Array.from(el('hardware-links').querySelectorAll('a'),a=>a.getAttribute('href'));
@@ -144,7 +149,7 @@ test('R2: evidence labels are text, unsafe destinations are omitted',()=>{
   const doc=require('linkedom').parseHTML('<a id="product"></a><span id="extra"></span>').document;
   const extra=doc.getElementById('extra');
   H.renderSources(doc.getElementById('product'),extra,{source:'<svg>',sourceUrl:'javascript:alert(1)',
-    evidenceUrls:['https://nanoreview.net/en/soc/apple-a19-pro','javascript:alert(2)','https://x/" onclick="x'],
+    evidenceUrls:['https://example.org/reference','javascript:alert(2)','https://x/" onclick="x'],
     evidenceLabels:['<img onerror=x>','bad','bad'],bandwidthNote:'<script>bad</script>'});
   assert.equal(doc.querySelectorAll('a[href]').length,1);
   assert.equal(doc.querySelector('img,svg,script'),null);
@@ -165,4 +170,35 @@ test('R3: published NVIDIA rates retain their source context and A19 Pro uses it
   assert.match(rtxpro6000.precisions.int4.note,/4,000 TOPS sparse/);
   assert.match(thor.precisions.int8.note,/각주 5/);
   assert.equal(H.rate(thor.precisions.fp16),null);
+});
+
+test('shipping bandwidth is discounted once and round-trips independently of overrides',()=>{
+  for(const system of ['sm8750','dimensity9500']){
+    const v=H.configure(Lab.defaults,{system,bwEff:70});
+    assert.equal(v.bw,76.8);
+    const eff=H.effective(v);
+    assert.ok(Math.abs(eff.bw-53.76)<1e-9);
+    assert.equal(H.effective(eff).bw,eff.bw);
+    for(const bw of [76.8,63.25,H.COMPUTE[system].theoreticalBw]){
+      const saved={...v,bw};
+      assert.deepEqual(H.restoreInputs(Lab.defaults,JSON.parse(JSON.stringify(saved))),saved);
+      assert.deepEqual({...saved,...H.fromRoof(H.roof(saved),saved)},saved);
+    }
+  }
+  assert.deepEqual(['system','precision','peak','bw'].map(k=>Lab.defaults[k]),['halo','fp16',60,256]);
+  assert.equal(Bench.mape(Bench.report()).toFixed(4),'1.7709');
+});
+
+test('Batch and standalone show all shipping configurations and both M3 Ultra references',()=>{
+  for(const file of ['batch.html','moe-inference-simulator.html']){
+    const {el,set}=boot('',file);
+    for(const [id,[,bw,max,device]] of Object.entries(targets)){
+      set('system',id);
+      const note=el('hardware-note').textContent;
+      assert.ok(note.includes(device)&&note.includes(bw+' GB/s (이론 최대 '+max+' GB/s)'),file+' '+id);
+      assert.equal(Number(el('dramBW').value),bw,id);
+      if(id==='m3ultra')assert.deepEqual([...el('hardware-links').querySelectorAll('a[href]')].map(a=>a.getAttribute('href')),
+        ['https://support.apple.com/en-us/122211','https://www.apple.com/newsroom/2025/03/apple-reveals-m3-ultra-taking-apple-silicon-to-a-new-extreme/']);
+    }
+  }
 });
