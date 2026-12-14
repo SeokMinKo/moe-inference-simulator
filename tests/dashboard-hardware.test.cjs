@@ -63,3 +63,56 @@ test('Lab binds the catalog to Silicon, URL, manual entry and imported experimen
   assert.equal(by('precision').value,'int8');
   assert.match(by('hw-note').textContent,/TOPS/);
 });
+
+test('R2: invalid precision normalizes on load and reload, including manual-only platforms',()=>{
+  for(const [system,precision] of [['sm8850','int8'],['m5max','fp16'],['spark','int4']]){
+    const first=dashboard('?system='+system+'&precision=garbage');
+    assert.equal(first.by('precision').value,precision);
+    assert.equal(first.location.searchParams.get('precision'),precision);
+    assert.equal(dashboard(first.location.search).by('precision').value,precision);
+  }
+});
+test('R2: product and numeric evidence links follow the selected accelerator',()=>{
+  const {by,input}=dashboard();
+  const H=require('../hardware.js');
+  for(const id of ['sm8850','sm8750','dimensity9500','a19pro','rtx5090','rtxpro6000']){
+    input('system',id);
+    const c=H.COMPUTE[id];
+    assert.equal(by('hw-source').getAttribute('href'),c.sourceUrl);
+    assert.deepEqual([...by('hw-evidence-links').querySelectorAll('a')].map(a=>a.getAttribute('href')),c.evidenceUrls);
+    assert.match(by('hw-evidence-links').textContent,/GB\/s/);
+  }
+  for(const id of ['rtx5090','rtxpro6000','r9700','w7900']){
+    input('system',id);
+    assert.match(by('hw-details').textContent,/VRAM.*단일 메모리.*RAM.*PCIe.*Serving Simulator/);
+  }
+  input('system','halo');
+  assert.doesNotMatch(by('hw-details').textContent,/외장 GPU/);
+  assert.equal(by('hw-evidence-links').textContent,'');
+  assert.equal(by('peak').getAttribute('max'),'100000');
+  assert.equal(by('peak').getAttribute('min'),'0.01');
+});
+
+test('R2: Lab keeps precision canonical while Peak is out of range, then restores both boundaries',()=>{
+  const {by,location,input,document}=dashboard('?system=sm8850&precision=garbage&peak=100001');
+  assert.equal(by('precision').value,'int8');
+  assert.equal(location.searchParams.get('precision'),'int8');
+  assert.equal(by('share').disabled,true);
+  for(const value of [0.01,100000]){
+    input('peak',value);
+    assert.equal(by('share').disabled,false);
+    const roof=new URL(document.querySelectorAll('.labs a')[2].href);
+    assert.equal(roof.searchParams.get('peakOverride'),String(value));
+    assert.equal(roof.searchParams.get('precision'),'int8');
+    assert.equal(dashboard(location.search).by('peak').value,String(value));
+  }
+});
+
+test('R2: switching to a manual-only device also replaces stale memory in the address bar',()=>{
+  const {input,location}=dashboard('?system=rtx5090');
+  input('system','m5max');
+  const restored=dashboard(location.search);
+  assert.equal(restored.by('memory').value,'128');
+  assert.equal(restored.by('bw').value,'614');
+  assert.equal(restored.by('peak').value,'');
+});

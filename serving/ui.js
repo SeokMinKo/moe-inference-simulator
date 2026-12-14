@@ -89,10 +89,10 @@ function initializeResponsiveGraphFilters(options = {}) {
   return true;
 }
 
-function hardwareTarget(label, sourceUrl, capacity, bandwidth, type = 'unified') {
+function hardwareTarget(label, sourceUrl, capacity, bandwidth, type = 'unified', evidence = {}) {
   const discrete = type === 'discrete';
   return Object.freeze({
-    label, sourceUrl,
+    label, sourceUrl, ...evidence,
     confidence: type === 'mobile' ? 'third-party' : 'official',
     sourced: discrete ? capacity + ' GB VRAM · discrete GPU architecture' :
       capacity + ' GB unified memory · ' + bandwidth + ' GB/s memory bandwidth',
@@ -130,6 +130,9 @@ const GUIDED_HW_PRESETS = Object.freeze({
     values: Object.freeze({ arch: 'unified', host: 512, dramBW: 819 })
   }),
   'nvidia-rtx-5090-32': Object.freeze({
+    evidenceUrls: ['https://images.nvidia.com/aem-dam/Solutions/geforce/blackwell/nvidia-rtx-blackwell-gpu-architecture.pdf'],
+    evidenceLabels: ['NVIDIA RTX Blackwell Whitepaper · Appendix A (PDF)'],
+    bandwidthNote: 'GDDR7 512-bit · 1792 GB/s',
     label: 'NVIDIA GeForce RTX 5090 · 32 GB',
     sourceUrl: 'https://www.nvidia.com/en-us/geforce/graphics-cards/50-series/rtx-5090/',
     sourced: '32 GB VRAM · discrete GPU architecture',
@@ -154,15 +157,35 @@ const GUIDED_HW_PRESETS = Object.freeze({
   'intel-lunar-lake': hardwareTarget('Intel Core Ultra Series 2 (Lunar Lake)',
     'https://www.intel.com/content/www/us/en/products/details/processors/core-ultra/series-2.html', 32, 136.5),
   'snapdragon-8-elite-gen-5': hardwareTarget('Snapdragon 8 Elite Gen 5',
-    'https://www.qualcomm.com/products/mobile/snapdragon/smartphones/snapdragon-8-series-mobile-platforms/snapdragon-8-elite-gen-5', 16, 84.8, 'mobile'),
+    'https://www.qualcomm.com/products/mobile/snapdragon/smartphones/snapdragon-8-series-mobile-platforms/snapdragon-8-elite-gen-5', 16, 84.8, 'mobile', {
+      evidenceUrls:["https://arxiv.org/html/2606.13740v1"],
+      evidenceLabels:["arXiv:2606.13740 · SM8850 Hexagon NPU profiling"],
+      bandwidthNote:'89.4 INT8 TOPS · LPDDR5X 5300 MHz × 2 × (4 × 16 bit) ÷ 8 ≈ 84.8 GB/s'
+    }),
   'snapdragon-8-elite': hardwareTarget('Snapdragon 8 Elite',
-    'https://www.qualcomm.com/products/mobile/snapdragon/smartphones/snapdragon-8-series-mobile-platforms/snapdragon-8-elite-mobile-platform', 16, 84.8, 'mobile'),
+    'https://www.qualcomm.com/products/mobile/snapdragon/smartphones/snapdragon-8-series-mobile-platforms/snapdragon-8-elite-mobile-platform', 16, 84.8, 'mobile', {
+      evidenceUrls:["https://arxiv.org/html/2606.13740v1"],
+      evidenceLabels:["arXiv:2606.13740 · SM8750 Hexagon NPU profiling"],
+      bandwidthNote:'65.25 INT8 TOPS · LPDDR5X 5300 MHz × 2 × (4 × 16 bit) ÷ 8 ≈ 84.8 GB/s'
+    }),
   'mediatek-dimensity-9500': hardwareTarget('MediaTek Dimensity 9500',
-    'https://www.mediatek.com/products/smartphones/mediatek-dimensity-9500', 16, 85.3, 'mobile'),
+    'https://www.mediatek.com/products/smartphones/mediatek-dimensity-9500', 16, 85.3, 'mobile', {
+      evidenceUrls:["https://nanoreview.net/en/soc/mediatek-dimensity-9500"],
+      evidenceLabels:["NanoReview · Dimensity 9500"],
+      bandwidthNote:'100 INT8 TOPS · LPDDR5X 10667 MT/s × (4 × 16 bit) ÷ 8 ≈ 85.3 GB/s'
+    }),
   'apple-a19-pro': hardwareTarget('Apple A19 Pro',
-    'https://www.apple.com/iphone-17-pro/specs/', 12, 75.8, 'mobile'),
+    'https://www.apple.com/iphone-17-pro/specs/', 12, 75.8, 'mobile', {
+      evidenceUrls:["https://en.wikipedia.org/wiki/Apple_A19","https://nanoreview.net/en/soc/apple-a19-pro"],
+      evidenceLabels:["Wikipedia · Apple A19","NanoReview · Apple A19 Pro"],
+      bandwidthNote:'35 INT8 TOPS · 12 GB · LPDDR5X-9600 64-bit · 75.8 GB/s (제3자 추정치)'
+    }),
   'nvidia-rtx-pro-6000-96': hardwareTarget('NVIDIA RTX PRO 6000 Blackwell Workstation (96 GB)',
-    'https://www.nvidia.com/en-us/products/workstations/professional-desktop-gpus/rtx-pro-6000/', 96, null, 'discrete'),
+    'https://www.nvidia.com/en-us/products/workstations/professional-desktop-gpus/rtx-pro-6000/', 96, null, 'discrete', {
+      evidenceUrls:["https://www.nvidia.com/content/dam/en-zz/Solutions/design-visualization/quadro-product-literature/pdf/NVIDIA-RTX-Blackwell-PRO-GPU-Architecture-v1_1.pdf"],
+      evidenceLabels:["NVIDIA RTX Blackwell PRO GPU Architecture (PDF)"],
+      bandwidthNote:'GDDR7 ECC 512-bit · 1792 GB/s'
+    }),
   'amd-radeon-ai-pro-r9700-32': hardwareTarget('AMD Radeon AI PRO R9700 (32 GB)',
     'https://www.amd.com/en/products/graphics/workstations/radeon-ai-pro/ai-9000-series/amd-radeon-ai-pro-r9700.html', 32, null, 'discrete'),
   'nvidia-jetson-agx-thor-128': hardwareTarget('NVIDIA Jetson AGX Thor (128 GB)',
@@ -307,14 +330,18 @@ function renderGuidedHardwarePresetSummary(preset) {
   }
   const estimated = preset.confidence === 'third-party';
   const sourceUrls = Array.isArray(preset.sourceUrls) ? preset.sourceUrls : [preset.sourceUrl];
-  const sourceLinks = sourceUrls.flatMap((url, index) => {
+  const evidenceUrls = Array.isArray(preset.evidenceUrls) ? preset.evidenceUrls : [];
+  const sourceLinks = [...sourceUrls, ...evidenceUrls].flatMap((url, index) => {
     const safeUrl = typeof url === 'string' && /^https:\/\/[^\s"'<>]+$/.test(url) ? url : null;
     if (!safeUrl) return [];
-    const label = Array.isArray(preset.sourceLabels) && preset.sourceLabels[index] ? preset.sourceLabels[index] : estimated ? '제품 정보' : '공식 사양';
+    const label = index >= sourceUrls.length
+      ? preset.evidenceLabels?.[index - sourceUrls.length] || '수치 근거'
+      : preset.sourceLabels?.[index] || (estimated ? '제품 정보' : '공식 사양');
     return [`<a href="${presetHtml(safeUrl)}" target="_blank" rel="noopener noreferrer">${presetHtml(label)}</a>`];
   });
   const source = sourceLinks.length ? sourceLinks.join(' · ') : '출처를 사용할 수 없음';
   target.innerHTML = `<b>${presetHtml(preset.label)}</b><br>${estimated ? '<strong>제3자 추정치 (third-party)</strong> · 실제 기기별 메모리 구성을 확인하세요' : '공식 출처에서 적용'}: ${presetHtml(preset.sourced)} · ${source}<br>` +
+    (preset.bandwidthNote ? `수치 근거 · ${presetHtml(preset.bandwidthNote)}<br>` : '') +
     `시스템 및 워크로드 의존 항목은 현재 입력을 유지합니다: ${presetHtml(preset.manual)}.`;
 }
 

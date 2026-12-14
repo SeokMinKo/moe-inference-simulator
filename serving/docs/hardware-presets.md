@@ -28,6 +28,19 @@ Component-only GPU targets do not define the host system. Selecting one therefor
 | AMD Radeon AI PRO R9700 (32 GB) | Discrete, VRAM 32 GB | Host RAM/DRAM, effective PCIe, SSD BW, latency/QD, runtime compute | https://www.amd.com/en/products/graphics/workstations/radeon-ai-pro/ai-9000-series/amd-radeon-ai-pro-r9700.html |
 | NVIDIA Jetson AGX Thor (128 GB) | Unified, host 128 GB, DRAM 273 GB/s | SSD BW, latency/QD, runtime compute | https://www.nvidia.com/en-us/autonomous-machines/embedded-systems/jetson-thor/ |
 
+## Sources for numerical estimates and GPU specifications
+
+The product links above describe the hardware. The following references document the estimates or architecture tables used by the labs. Mobile rates are estimates. Serving preserves the measured Galaxy anchors, including the unspecified theoretical bandwidth for SM8850.
+
+| Target | Numerical basis | Reference |
+|---|---|---|
+| Snapdragon 8 Elite Gen 5 | 89.4 INT8 TOPS · LPDDR5X 5300 MHz × 2 × (4 × 16 bit) ÷ 8 ≈ 84.8 GB/s | [arXiv:2606.13740 · SM8850 Hexagon NPU profiling](https://arxiv.org/html/2606.13740v1) |
+| Snapdragon 8 Elite | 65.25 INT8 TOPS · LPDDR5X 5300 MHz × 2 × (4 × 16 bit) ÷ 8 ≈ 84.8 GB/s | [arXiv:2606.13740 · SM8750 Hexagon NPU profiling](https://arxiv.org/html/2606.13740v1) |
+| Dimensity 9500 | 100 INT8 TOPS · LPDDR5X 10667 MT/s × (4 × 16 bit) ÷ 8 ≈ 85.3 GB/s | [NanoReview · Dimensity 9500](https://nanoreview.net/en/soc/mediatek-dimensity-9500) |
+| Apple A19 Pro | 35 INT8 TOPS · 12 GB · LPDDR5X-9600 64-bit · 75.8 GB/s (third-party estimate) | [Wikipedia · Apple A19](https://en.wikipedia.org/wiki/Apple_A19) · [NanoReview · Apple A19 Pro](https://nanoreview.net/en/soc/apple-a19-pro) |
+| GeForce RTX 5090 | GDDR7 512-bit · 1792 GB/s | [NVIDIA RTX Blackwell Whitepaper · Appendix A (PDF)](https://images.nvidia.com/aem-dam/Solutions/geforce/blackwell/nvidia-rtx-blackwell-gpu-architecture.pdf) |
+| RTX PRO 6000 Blackwell | GDDR7 ECC 512-bit · 1792 GB/s | [NVIDIA RTX Blackwell PRO GPU Architecture (PDF)](https://www.nvidia.com/content/dam/en-zz/Solutions/design-visualization/quadro-product-literature/pdf/NVIDIA-RTX-Blackwell-PRO-GPU-Architecture-v1_1.pdf) |
+
 ## Why some fields remain manual
 
 - Vendor peak GPU-memory bandwidth is not the simulator's host `DRAM bandwidth` field for a discrete GPU.

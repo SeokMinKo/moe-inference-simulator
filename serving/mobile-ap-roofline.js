@@ -12,18 +12,18 @@
 const MOBILE_AP_SCHEMA = 'mobile-ap-roofline/v1';
 const EPS = 1e-12;
 
-function mobileEstimate(id, product, deviceFamily, npu, int8TOPS, theoreticalGBs, sourceUrl) {
+function mobileEstimate(id, product, deviceFamily, npu, int8TOPS, theoreticalGBs, sourceUrl, references) {
   return Object.freeze({
-    id, soc: product, product, deviceFamily, sourceUrl,
+    id, soc: product, product, deviceFamily, sourceUrl, ...references,
     cpu: Object.freeze({ name: 'CPU', peakOps: null, peakClockGHz: null, evidence: 'unknown',
       note: 'No measured CPU anchor.' }),
     gpu: Object.freeze({ name: 'GPU', evidence: 'unknown',
       peak: Object.freeze({ fp32TFLOPS: null, fp16TFLOPS: null, int8TOPS: null, int4TOPS: null }),
       note: 'GPU rates are undisclosed.' }),
     npu: Object.freeze({ name: npu, peak: Object.freeze({ int8TOPS, int4TOPS: null, fp16TFLOPS: null, fp8TFLOPS: null }),
-      precisions: Object.freeze(['int8']), evidence: 'third-party',
+      precisions: Object.freeze(['int8']), evidence: 'third-party', evidenceUrls: references.evidenceUrls,
       note: 'Third-party INT8 estimate. The vendor does not publish this absolute rate. No TPS calibration.' }),
-    memory: Object.freeze({ theoreticalGBs, evidence: 'third-party-derived',
+    memory: Object.freeze({ theoreticalGBs, evidence: 'third-party-derived', ...references,
       note: 'Estimated theoretical bandwidth. Calibrate efficiency separately.' }),
     officialRelative: Object.freeze({})
   });
@@ -31,9 +31,17 @@ function mobileEstimate(id, product, deviceFamily, npu, int8TOPS, theoreticalGBs
 
 const MOBILE_AP_HARDWARE = Object.freeze({
   dimensity_9500: mobileEstimate('dimensity_9500', 'MediaTek Dimensity 9500', 'Dimensity 9500', 'NPU 990',
-    100, 85.3, 'https://www.mediatek.com/products/smartphones/mediatek-dimensity-9500'),
+    100, 85.3, 'https://www.mediatek.com/products/smartphones/mediatek-dimensity-9500', {
+      evidenceUrls:["https://nanoreview.net/en/soc/mediatek-dimensity-9500"],
+      evidenceLabels:["NanoReview · Dimensity 9500"],
+      bandwidthNote:'100 INT8 TOPS · LPDDR5X 10667 MT/s × (4 × 16 bit) ÷ 8 ≈ 85.3 GB/s'
+    }),
   apple_a19_pro: mobileEstimate('apple_a19_pro', 'Apple A19 Pro', 'iPhone 17 Pro / Pro Max', '16-core Neural Engine',
-    35, 75.8, 'https://www.apple.com/iphone-17-pro/specs/'),
+    35, 75.8, 'https://www.apple.com/iphone-17-pro/specs/', {
+      evidenceUrls:["https://en.wikipedia.org/wiki/Apple_A19","https://nanoreview.net/en/soc/apple-a19-pro"],
+      evidenceLabels:["Wikipedia · Apple A19","NanoReview · Apple A19 Pro"],
+      bandwidthNote:'35 INT8 TOPS · 12 GB · LPDDR5X-9600 64-bit · 75.8 GB/s (제3자 추정치)'
+    }),
   sm8750_galaxy: Object.freeze({
     id: 'sm8750_galaxy',
     soc: 'Qualcomm SM8750-AC',

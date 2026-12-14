@@ -385,6 +385,39 @@ const url = process.env.LAB_URL || 'http://127.0.0.1:8844/';
       await done();
       assert.equal(await page.locator('#system-flow .floorplan').count(),1);
       await fits();
+      await page.goto(url+'?system=sm8850&precision=garbage');
+      for(let attempt=0;attempt<2;attempt++){
+        if(attempt)await page.reload();
+        await checkValues({system:'sm8850',precision:'int8',peak:89.4});
+        assert.equal(new URL(page.url()).searchParams.get('precision'),'int8');
+        assert.equal(await page.getAttribute('#hw-evidence-links a','href'),'https://arxiv.org/html/2606.13740v1');
+      }
+      await page.goto(url+'roofline-lab/?compute=rtx5090&precision=garbage&peakOverride=100001');
+      await checkValues({'compute-precision':'fp16','peak-override':100001});
+      assert.equal(new URL(page.url()).searchParams.get('precision'),'fp16');
+      assert.match(await page.getAttribute('#compute-evidence a','href'),/nvidia-rtx-blackwell-gpu-architecture\.pdf$/);
+      const peakInput=page.locator('#peak-override');
+      const apply=page.locator('#apply-hardware');
+      for(const peak of [100001,100000,100001,100000]){
+        await peakInput.fill(String(peak));
+        assert.equal(await peakInput.evaluate(n=>n.validity.valid),peak===100000);
+        if(peak>100000){
+          assert.equal(await apply.getAttribute('href'),null);
+          assert.match(await page.innerText('#peak-error'),/0\.01.*100000/);
+          assert.equal(await page.innerText('#metric-peak'),'—');
+        }else{
+          assert.equal(new URL(await apply.getAttribute('href'),page.url()).searchParams.get('peak'),'100000');
+        }
+      }
+      await apply.click();
+      await page.waitForSelector('#system-flow .floorplan');
+      await checkValues({system:'rtx5090',precision:'fp16',peak:100000});
+      await config();
+      await roofLink.click();
+      await checkValues({'peak-override':100000,'compute-precision':'fp16'});
+      await page.goto(url+'batch.html?system=sm8850&precision=garbage');
+      await checkValues({'lab-precision':'int8','lab-decodeTops':89.4});
+      assert.equal(new URL(page.url()).searchParams.get('precision'),'int8');
       await page.goto(url + 'batch.html');
       assert.equal(await page.innerText('#lab-tps'), '18.26');
       assert.deepEqual(errors, []);

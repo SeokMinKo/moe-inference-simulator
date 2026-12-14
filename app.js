@@ -3,7 +3,17 @@
 ,keys=Object.keys(defaults),el=id=>document.getElementById('lab-'+id);let initialized=false,lastTrigger=null;
  let computeUnit='TOPS';
  function hardwareLabels(){
-  const system=el('system').value,precision=el('precision').value;
+  const system=el('system').value,precision=Hardware.normalizePrecision(system,el('precision').value);
+  el('precision').value=precision;
+  const entry=Hardware.COMPUTE[system];
+  Hardware.renderSources(el('product'),el('evidence'),entry);
+  el('hardware-links').hidden=!entry.sourceUrl;
+  if(typeof history!=='undefined'&&location.protocol!=='file:'){
+   const params=new URLSearchParams(location.search);
+   params.set('system',system);params.set('precision',precision);
+   const search='?'+params;
+   if(search!==location.search)history.replaceState(null,'',search+(location.hash||''));
+  }
   computeUnit=Hardware.unit({system,precision});
   Hardware.precisionOptions(el('precision'),system);
   el('hardware-note').textContent=system==='custom'?'Enter effective phase rates.':
@@ -174,17 +184,32 @@
   if(query.has('fromLab')){
    const cfg={...defaults};
    for(const k of keys)if(query.has(k))cfg[k]=typeof defaults[k]==='number'?Number(query.get(k)):query.get(k);
-   const link=el('return');link.href='./?'+new URLSearchParams(query.get('fromLab'));
+   const source=new URLSearchParams(query.get('fromLab')),system=source.get('system');
+   if(Object.hasOwn(Hardware.COMPUTE,system)){
+    source.set('precision',Hardware.normalizePrecision(system,source.get('precision')));
+    query.set('fromLab',source.toString());
+    if(typeof history!=='undefined'&&location.protocol!=='file:')history.replaceState(null,'','?'+query+(location.hash||''));
+   }
+   const link=el('return');link.href='./?'+source;
    link.textContent='Inference Lab · 원래 실험 복원';
    try{
     simulateMoE(cfg);applyInputs(cfg);
-    const source=new URLSearchParams(query.get('fromLab')),system=source.get('system');
     if(Object.hasOwn(Hardware.COMPUTE,system)){
      el('system').value=system;
-     el('precision').value=Object.hasOwn(Hardware.formats,source.get('precision'))?source.get('precision'):Hardware.COMPUTE[system].defaultPrecision;
+     el('precision').value=source.get('precision');
     }
     document.querySelector('.dek').textContent='고정 배치 IFP · 이전 설정에서 구조와 하드웨어를 변환했습니다. PLE 상주 후 남는 공간으로 Expert 캐시를 계산합니다. 기존 KV는 예약 용량에 포함하고 새 입력만 처리합니다. 평균 KV와 캐시 적중률을 쓰며 초기 전체 적재 시간은 제외합니다.';
    }catch(error){document.querySelector('.dek').textContent='변환 불가 · '+error.message+' 기본 설정을 표시합니다.';}
+  }
+  const system=query.get('system')||el('system').value;
+  const requested=query.has('precision')||query.has('system')?query.get('precision'):el('precision').value;
+  const precision=Hardware.normalizePrecision(system,requested);
+  if(Object.hasOwn(Hardware.COMPUTE,system)&&(system!==el('system').value||precision!==el('precision').value)){
+   const c=Hardware.COMPUTE[system];
+   if(system!==el('system').value&&c.memory){el('dramGB').value=String(c.memory);el('dramBW').value=String(c.bw);}
+   el('system').value=system;el('precision').value=precision;
+   chooseHardware(false);
+   return;
   }
  }
  hardwareLabels();update();

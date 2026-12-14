@@ -21,10 +21,50 @@ const MEM = {
   const snapdragon='https://www.qualcomm.com/products/mobile/snapdragon/smartphones/snapdragon-8-series-mobile-platforms/';
   const amd='https://www.amd.com/en/products/graphics/workstations/';
   const nvidia='https://www.nvidia.com/en-us/';
+  // Vendor product pages and the evidence for numerical estimates are distinct.
+  const evidence={
+    sm8850:{
+      evidenceUrls:["https://arxiv.org/html/2606.13740v1"],
+      evidenceLabels:["arXiv:2606.13740 · SM8850 Hexagon NPU profiling"],
+      bandwidthNote:'89.4 INT8 TOPS · LPDDR5X 5300 MHz × 2 × (4 × 16 bit) ÷ 8 ≈ 84.8 GB/s'
+    },
+    sm8750:{
+      evidenceUrls:["https://arxiv.org/html/2606.13740v1"],
+      evidenceLabels:["arXiv:2606.13740 · SM8750 Hexagon NPU profiling"],
+      bandwidthNote:'65.25 INT8 TOPS · LPDDR5X 5300 MHz × 2 × (4 × 16 bit) ÷ 8 ≈ 84.8 GB/s'
+    },
+    dimensity9500:{
+      evidenceUrls:["https://nanoreview.net/en/soc/mediatek-dimensity-9500"],
+      evidenceLabels:["NanoReview · Dimensity 9500"],
+      bandwidthNote:'100 INT8 TOPS · LPDDR5X 10667 MT/s × (4 × 16 bit) ÷ 8 ≈ 85.3 GB/s'
+    },
+    a19pro:{
+      evidenceUrls:["https://en.wikipedia.org/wiki/Apple_A19","https://nanoreview.net/en/soc/apple-a19-pro"],
+      evidenceLabels:["Wikipedia · Apple A19","NanoReview · Apple A19 Pro"],
+      bandwidthNote:'35 INT8 TOPS · 12 GB · LPDDR5X-9600 64-bit · 75.8 GB/s (제3자 추정치)'
+    },
+    rtx5090:{
+      evidenceUrls:["https://images.nvidia.com/aem-dam/Solutions/geforce/blackwell/nvidia-rtx-blackwell-gpu-architecture.pdf"],
+      evidenceLabels:["NVIDIA RTX Blackwell Whitepaper · Appendix A (PDF)"],
+      bandwidthNote:'GDDR7 512-bit · 1792 GB/s'
+    },
+    rtxpro6000:{
+      evidenceUrls:["https://www.nvidia.com/content/dam/en-zz/Solutions/design-visualization/quadro-product-literature/pdf/NVIDIA-RTX-Blackwell-PRO-GPU-Architecture-v1_1.pdf"],
+      evidenceLabels:["NVIDIA RTX Blackwell PRO GPU Architecture (PDF)"],
+      bandwidthNote:'GDDR7 ECC 512-bit · 1792 GB/s'
+    }
+  };
+  const PEAK_MIN=0.01, PEAK_MAX=100000;
+  const validPeak=value=>Number.isFinite(value)&&value>=PEAK_MIN&&value<=PEAK_MAX;
+  function normalizePrecision(system,key){
+    if(typeof key==='string'&&Object.hasOwn(formats,key))return key;
+    return Object.hasOwn(COMPUTE,system)?COMPUTE[system].defaultPrecision:COMPUTE.custom.defaultPrecision;
+  }
   // Specify dense and sparse independently. No precision inherits a rate from another.
   function add(id,name,group,source,sourceUrl,defaultPrecision,rates,note,memory,bw,bus,servingId){
     const platform=Boolean(servingId), estimated=group===phone;
     const confidence=estimated?'third-party':'official';
+    const refs=evidence[id]||{};
     const precisions={};
     for(const key of Object.keys(formats)){
       const [value=null,sparsePeak=null,detail=note]=rates[key]||[];
@@ -33,17 +73,17 @@ const MEM = {
       const fp4=key==='int4'&&source.startsWith('NVIDIA')&&peak!=null;
       const unit=key.startsWith('fp')||fp4?'TFLOPS':'TOPS';
       const label=fp4?'FP4':key==='int4'&&peak?'INT4':formats[key];
-      precisions[key]={peak,modelPeak,unit,label,mode:'dense',sparsePeak,source,sourceUrl,
+      precisions[key]={peak,modelPeak,unit,label,mode:'dense',sparsePeak,source,sourceUrl,...refs,
         confidence:peak==null?'unknown':confidence,
         note:value==null?'미공개(수동 입력) · 이 정밀도의 Peak를 직접 입력하세요.':detail};
     }
     const p=precisions[defaultPrecision];
     const ram=platform?'ram-'+id:id==='h200'?'hbm':id==='b200'?'hbmB':undefined;
     if(platform)MEM[ram]={name:bus+' · '+memory+' GB',family:'dram',kind:'ON-DEVICE · '+bus,
-      capacity:memory,bw,source,sourceUrl,confidence,platform:id,
+      capacity:memory,bw,source,sourceUrl,confidence,platform:id,...refs,
       note:name+' · '+bus+' · '+memory+' GB / '+bw+' GB/s'+(estimated?' · 제3자 추정치':'')};
     names[id]=name;
-    COMPUTE[id]={name,group,source,sourceUrl,defaultPrecision,precisions,ram,servingId,
+    COMPUTE[id]={name,group,source,sourceUrl,defaultPrecision,precisions,ram,servingId,...refs,
       peak:rate(p),prec:p.label+' '+p.unit,note,confidence:p.confidence,
       memory:memory??MEM[ram]?.capacity,bw:bw??MEM[ram]?.bw};
     if(['halo','spark','edge','large'].includes(id))systems[id]={name,memory,bw,peak:rate(p)};
@@ -78,7 +118,7 @@ const MEM = {
     'fp16',{},'80-core GPU · Neural Engine · Peak 미공개',512,819,'LPDDR5','apple-mac-studio-m3-ultra-512');
   add('spark','NVIDIA DGX Spark (GB10)',workstation,'NVIDIA',nvidia+'products/workstations/dgx-spark/',
     'int4',{int4:[500,1000]},'GB10 · FP4 Tensor',128,273,'LPDDR5X 256-bit','nvidia-dgx-spark-128');
-  add('rtx5090','NVIDIA GeForce RTX 5090 (32 GB)',workstation,'NVIDIA RTX Blackwell Whitepaper, Appendix A',
+  add('rtx5090','NVIDIA GeForce RTX 5090 (32 GB)',workstation,'NVIDIA',
     nvidia+'geforce/graphics-cards/50-series/rtx-5090/','fp16',
     {fp16:[209.5,419],fp8:[419,838],int8:[838,1676,'Tensor · INT32 누적'],int4:[1676,3352,'FP4 Tensor']},
     'Tensor · FP32 누적',32,1792,'GDDR7 512-bit','nvidia-rtx-5090-32');
@@ -113,7 +153,7 @@ const MEM = {
   function rate(p){return p.peak??p.modelPeak;}
   function precisionFor(system,key){
     const c=Object.hasOwn(COMPUTE,system)?COMPUTE[system]:COMPUTE.custom;
-    return c.precisions[Object.hasOwn(formats,key)?key:c.defaultPrecision];
+    return c.precisions[normalizePrecision(system,key)];
   }
   const unit=v=>precisionFor(v.system,v.precision).unit;
   function describe(system,key,peak){
@@ -129,6 +169,20 @@ const MEM = {
     link.textContent=source;
     if(typeof url==='string'&&/^https:\/\/[^\s"'<>]+$/.test(url))link.setAttribute('href',url);
     else link.removeAttribute('href');
+  }
+  function renderSources(product,extra,entry){
+    sourceLink(product,entry.sourceUrl?entry.source+' 제품 정보':entry.source,entry.sourceUrl);
+    extra.replaceChildren();
+    if(!entry.evidenceUrls)return;
+    extra.append(' · '+entry.bandwidthNote);
+    entry.evidenceUrls.forEach((url,i)=>{
+      const link=extra.ownerDocument.createElement('a');
+      sourceLink(link,entry.evidenceLabels[i],url);
+      if(!link.hasAttribute('href'))return;
+      link.setAttribute('target','_blank');
+      link.setAttribute('rel','noopener noreferrer');
+      extra.append(' · ',link);
+    });
   }
   function precisionOptions(select,system){
     for(const option of select.options){
@@ -149,9 +203,9 @@ const MEM = {
     if(c&&patch.system!=null&&c.memory!=null){
       Object.assign(v,{memory:c.memory,bw:c.bw,ram:systems[id]?'auto':c.ram});
     }
-    if(c&&(patch.system!=null||patch.precision!=null)){
-      const precision=patch.precision??c.defaultPrecision;
-      v.precision=precision;
+    if(c&&(patch.system!=null||Object.hasOwn(patch,'precision'))){
+      const precision=normalizePrecision(id,patch.precision);
+      patch={...patch,precision};
       v.peak=rate(precisionFor(id,precision))??'';
     }
     if(ramIDs.includes(patch.ram))Object.assign(v,{memory:MEM[patch.ram].capacity,bw:MEM[patch.ram].bw});
@@ -163,16 +217,16 @@ const MEM = {
   // Experiments written before compute precision still carry explicit numeric overrides.
   function restoreInputs(defaults,input){
     const system=input.system??defaults.system;
-    const precision=input.precision??COMPUTE[system]?.defaultPrecision;
+    const precision=normalizePrecision(system,input.precision);
     const base=configure(defaults,{system,precision});
-    return Object.fromEntries(Object.keys(defaults).map(key=>[key,input[key]??base[key]]));
+    return Object.fromEntries(Object.keys(defaults).map(key=>[key,key==='precision'?precision:input[key]??base[key]]));
   }
   function effective(v){
     return {...v,peak:v.peak*(v.computeEff/100),bw:v.bw*(v.bwEff/100),computeEff:100,bwEff:100};
   }
   function roof(v){
     const compute=Object.hasOwn(COMPUTE,v.system)?v.system:'custom';
-    const precision=v.precision??COMPUTE[compute].defaultPrecision;
+    const precision=normalizePrecision(compute,v.precision);
     const memory=ramIDs.includes(v.ram)?v.ram:COMPUTE[compute].ram||'lp5x6';
     const baseline=flashIDs.includes(v.offload)?v.offload:undefined;
     return {compute,precision,memory,...(baseline?{baseline}:{}),
@@ -186,7 +240,7 @@ const MEM = {
     const m=MEM[state.memory],precision=state.precision??COMPUTE[state.compute].defaultPrecision;
     if(!Object.hasOwn(formats,precision))return null;
     const peak=state.peakOverride??rate(precisionFor(state.compute,precision));
-    if(!Number.isFinite(peak)||peak<=0)return null;
+    if(!validPeak(peak))return null;
     const legacy=state.compute==='custom'&&!state.precision&&Object.hasOwn(systems,original.system)&&Number(original.peak)===peak;
     const system=legacy?original.system:state.compute;
     const values={system,precision:legacy?COMPUTE[system].defaultPrecision:precision,peak,computeEff:state.computeEff};
@@ -199,6 +253,6 @@ const MEM = {
     }
     return values;
   }
-  return {MEM,COMPUTE,systems,names,formats,precisionFor,rate,describe,sourceLink,precisionOptions,ramIDs,flashIDs,mobile,unit,device,configure,restoreInputs,effective,roof,fromRoof};
+  return {PEAK_MIN,PEAK_MAX,validPeak,normalizePrecision,renderSources,MEM,COMPUTE,systems,names,formats,precisionFor,rate,describe,sourceLink,precisionOptions,ramIDs,flashIDs,mobile,unit,device,configure,restoreInputs,effective,roof,fromRoof};
 })();
 if(typeof module!=='undefined')module.exports=Hardware;

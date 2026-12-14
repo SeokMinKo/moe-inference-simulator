@@ -100,3 +100,60 @@ test('legacy scenario assumptions stay separate from undisclosed vendor peaks',(
     if(p.confidence==='unknown')assert.equal(p.peak,null,c.name+' '+p.label);
   }
 });
+
+test('R2: precision normalization and shared Peak bounds',()=>{
+  for(const key of ['','garbage','__proto__','constructor',null,['fp8']]){
+    const v=H.configure(Lab.defaults,{system:'sm8850',precision:key});
+    assert.deepEqual([v.precision,v.peak],['int8',89.4]);
+    assert.equal(H.restoreInputs(Lab.defaults,{system:'spark',precision:key}).precision,'int4');
+  }
+  assert.deepEqual([H.PEAK_MIN,H.PEAK_MAX],[0.01,100000]);
+  assert.deepEqual(Lab.limits.peak,[H.PEAK_MIN,H.PEAK_MAX]);
+  for(const peak of [0.009,0.01,100000,100001,Infinity,NaN]){
+    const v={...Lab.defaults,peak};
+    const back=H.fromRoof({...H.roof(v),peakOverride:peak},v);
+    if(peak===0.01||peak===100000){
+      assert.equal(back.peak,peak);
+      assert.doesNotThrow(()=>Lab.diagnose(v));
+    }else{
+      assert.equal(back,null);
+      assert.throws(()=>Lab.diagnose(v));
+    }
+  }
+});
+test('R2: Batch restores direct and nested precision and links estimate sources safely',()=>{
+  const direct=boot('?system=rtx5090');
+  assert.equal(direct.el('precision').value,'fp16');
+  assert.equal(direct.el('decodeTops').value,'209.5');
+  const {location,el,set}=boot('?system=sm8850&precision=garbage');
+  assert.equal(el('precision').value,'int8');
+  assert.equal(location.searchParams.get('precision'),'int8');
+  assert.equal(Number(el('decodeTops').value),89.4);
+  for(const system of ['sm8750','sm8850','a19pro','dimensity9500','rtx5090','rtxpro6000']){
+    set('system',system);
+    const c=H.COMPUTE[system];
+    const links=Array.from(el('hardware-links').querySelectorAll('a'),a=>a.getAttribute('href'));
+    assert.deepEqual(links,[c.sourceUrl,...c.evidenceUrls]);
+  }
+  const nested=boot('?fromLab='+encodeURIComponent('system=rtx5090&precision=bad'));
+  assert.equal(nested.el('precision').value,'fp16');
+  assert.equal(new URLSearchParams(nested.location.searchParams.get('fromLab')).get('precision'),'fp16');
+  assert.equal(nested.el('return').href.includes('precision=fp16'),true);
+});
+test('R2: evidence labels are text, unsafe destinations are omitted',()=>{
+  const doc=require('linkedom').parseHTML('<a id="product"></a><span id="extra"></span>').document;
+  const extra=doc.getElementById('extra');
+  H.renderSources(doc.getElementById('product'),extra,{source:'<svg>',sourceUrl:'javascript:alert(1)',
+    evidenceUrls:['https://nanoreview.net/en/soc/apple-a19-pro','javascript:alert(2)','https://x/" onclick="x'],
+    evidenceLabels:['<img onerror=x>','bad','bad'],bandwidthNote:'<script>bad</script>'});
+  assert.equal(doc.querySelectorAll('a[href]').length,1);
+  assert.equal(doc.querySelector('img,svg,script'),null);
+  assert.match(extra.textContent,/<img onerror=x>/);
+});
+test('R2: both offline heads include one empty favicon and Halo references its product',()=>{
+  const read=f=>require('node:fs').readFileSync(f,'utf8');
+  for(const file of ['batch.html','roofline-lab/index.html','moe-inference-simulator.html']){
+    assert.equal(read(file).split('</head>')[0].split('<link rel="icon" href="data:,">').length,2,file);
+  }
+  assert.ok(read('silicon.js').includes(H.COMPUTE.halo.sourceUrl));
+});

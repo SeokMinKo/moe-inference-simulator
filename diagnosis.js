@@ -132,7 +132,7 @@ const Lab = (() => {
     qd: [1, 4096],
     memory: [1, 4096],
     bw: [1, 100000],
-    peak: [0.01, 100000],
+    peak: [hw.PEAK_MIN, hw.PEAK_MAX],
     workspace: [0, 4096],
   };
   function validate(v) {

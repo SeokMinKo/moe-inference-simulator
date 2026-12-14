@@ -1452,3 +1452,40 @@ test('Audit E7: integrity results open outside expert-only controls in basic mod
   assert.ok(html.indexOf('id="tests"') > html.indexOf('id="actionToolbar"'));
   assert.ok(html.indexOf('id="tests"') < html.indexOf('id="guidedControls"'));
 });
+
+test('R2: mobile estimates and GPU whitepapers use separate, safe source links',()=>{
+  const references={
+    "snapdragon-8-elite-gen-5": [
+        "https://arxiv.org/html/2606.13740v1"
+    ],
+    "snapdragon-8-elite": [
+        "https://arxiv.org/html/2606.13740v1"
+    ],
+    "mediatek-dimensity-9500": [
+        "https://nanoreview.net/en/soc/mediatek-dimensity-9500"
+    ],
+    "apple-a19-pro": [
+        "https://en.wikipedia.org/wiki/Apple_A19",
+        "https://nanoreview.net/en/soc/apple-a19-pro"
+    ],
+    "nvidia-rtx-5090-32": [
+        "https://images.nvidia.com/aem-dam/Solutions/geforce/blackwell/nvidia-rtx-blackwell-gpu-architecture.pdf"
+    ],
+    "nvidia-rtx-pro-6000-96": [
+        "https://www.nvidia.com/content/dam/en-zz/Solutions/design-visualization/quadro-product-literature/pdf/NVIDIA-RTX-Blackwell-PRO-GPU-Architecture-v1_1.pdf"
+    ]
+};
+  for(const [id,urls] of Object.entries(references)){
+    const summary=vm.runInContext(`applyGuidedHardwarePreset('${id}'); $('hardwarePresetSummary').innerHTML`,sandbox);
+    for(const url of urls)assert.ok(summary.includes('href="'+url+'"'),id);
+    assert.ok(summary.includes('GB/s'));
+    assert.equal((summary.match(/href=/g)||[]).length,urls.length+1);
+  }
+  const malicious=vm.runInContext(`renderGuidedHardwarePresetSummary({
+    label:'X',sourced:'X',manual:'X',sourceUrl:'javascript:alert(1)',
+    evidenceUrls:['https://nanoreview.net/en/soc/apple-a19-pro','javascript:alert(2)'],
+    evidenceLabels:['<img onerror=x>','bad'],bandwidthNote:'<svg onload=x>'});
+    $('hardwarePresetSummary').innerHTML`,sandbox);
+  assert.doesNotMatch(malicious,/<svg|<img|javascript:/);
+  assert.match(malicious,/&lt;img/);
+});

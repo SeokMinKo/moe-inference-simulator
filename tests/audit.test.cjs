@@ -42,9 +42,9 @@ function roofline(query) {
   Object.defineProperty(HTMLSelectElement.prototype, 'value', {configurable:true, value:'', writable:true});
   let copied;
   const scope = {document,window:{},location:{search:query,origin:'https://example.org',pathname:'/roofline-lab/'},
-    navigator:{clipboard:{writeText:value=>{copied=value;}}},URLSearchParams};
+    history:{replaceState(_s,_t,url){scope.location.search=new URL(url,scope.location.origin).search;}},navigator:{clipboard:{writeText:value=>{copied=value;}}},URLSearchParams};
   require('node:vm').runInNewContext(html.split('<script>')[1].split('</script>')[0],scope);
-  return {doc:document, api:scope.window.RooflineLab, state:scope.window.RooflineLab.getState(),
+  return {doc:document, location:scope.location, api:scope.window.RooflineLab, state:scope.window.RooflineLab.getState(),
     share:()=>{document.querySelector('#share').click();return new URL(copied).searchParams;}};
 }
 
@@ -203,4 +203,38 @@ test('Roofline separates compute precision, manual overrides, sharing and weight
   assert.equal(roofline('?'+share()).state.peakOverride,12.5);
   change('#compute-precision','int8');
   assert.equal(api.getState().peakOverride,null);
+});
+
+test('R2: Roofline rejects invalid overrides before computing or applying anything',()=>{
+  const {doc,location,share}=roofline('?compute=sm8850&precision=garbage&peakOverride=100001');
+  const input=doc.querySelector('#peak-override'),link=doc.querySelector('#apply-hardware');
+  const set=n=>{input.value=String(n);input.dispatchEvent(new doc.defaultView.Event('input'));};
+  assert.equal(doc.querySelector('#compute-precision').value,'int8');
+  assert.equal(new URLSearchParams(location.search).get('precision'),'int8');
+  assert.equal(link.hasAttribute('href'),false);
+  assert.equal(doc.querySelector('#metric-peak').textContent,'—');
+  assert.equal(input.getAttribute('max'),'100000');
+  assert.equal(input.getAttribute('min'),'0.01');
+  for(const n of [100001,0.009,0,-5,100000,0.01,100001,100000]){
+    set(n);
+    if(n>100000||n<0.01){
+      assert.equal(link.hasAttribute('href'),false);
+      assert.match(link.textContent,/0\.01.*100000/);
+      assert.equal(doc.querySelector('#metric-peak').textContent,'—');
+      assert.equal(doc.querySelector('#share').disabled,true);
+    }else{
+      const q=new URL(link.getAttribute('href'),'https://example.org').searchParams;
+      assert.equal(Number(q.get('peak')),n);
+      assert.equal(share().get('precision'),'int8');
+      assert.equal(share().get('peakOverride'),String(n));
+    }
+  }
+});
+test('R2: Roofline labels manufacturer and numeric sources separately',()=>{
+  const H=require('../hardware.js');
+  for(const id of ['sm8850','sm8750','a19pro','dimensity9500','rtx5090','rtxpro6000']){
+    const {doc}=roofline('?compute='+id);
+    assert.equal(doc.querySelector('#compute-source').getAttribute('href'),H.COMPUTE[id].sourceUrl);
+    assert.deepEqual([...doc.querySelectorAll('#compute-evidence a')].map(a=>a.getAttribute('href')),H.COMPUTE[id].evidenceUrls);
+  }
 });

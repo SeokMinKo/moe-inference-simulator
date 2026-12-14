@@ -3,7 +3,7 @@
 // All capacities are decimal GB. Chip geometry is illustrative.
 const Board=(()=>{
 const hardware={
- halo:{pkg:'Ryzen AI Max+ 395',cpu:'Zen 5',cores:'16 cores',gpu:'Radeon 8060S',lanes:'RDNA 3.5 · 40 CU',aux:'XDNA 2',mem:'LPDDR5X',link:'PCIe 4.0',bus:'256-bit',media:'NVMe SSD',fabric:'SoC fabric',ref:'https://www.amd.com/en/products/processors/laptop/ryzen/ai-300-series/amd-ryzen-ai-max-plus-395.html'},
+ halo:{pkg:'Ryzen AI Max+ 395',cpu:'Zen 5',cores:'16 cores',gpu:'Radeon 8060S',lanes:'RDNA 3.5 · 40 CU',aux:'XDNA 2',mem:'LPDDR5X',link:'PCIe 4.0',bus:'256-bit',media:'NVMe SSD',fabric:'SoC fabric',ref:'https://www.amd.com/en/products/processors/desktops/ryzen/ryzen-ai-halo/ryzen-ai-max-plus-395.html'},
  spark:{pkg:'NVIDIA GB10',cpu:'Arm CPU',cores:'20 cores',gpu:'Blackwell GPU',lanes:'Tensor Cores · Gen 5',aux:'Arm host',mem:'LPDDR5X',link:'PCIe',bus:'256-bit',media:'NVMe SSD',fabric:'GB10 fabric',ref:'https://docs.nvidia.com/dgx/dgx-spark/hardware.html'},
  edge:{pkg:'Mobile SoC',cpu:'Host CPU',cores:'Control',gpu:'AI accelerator',lanes:'Matrix engine',aux:'Host',mem:'LPDDR',link:'UFS host',bus:'Shared',media:'UFS flash',fabric:'SoC fabric'},
  large:{pkg:'Unified processor',cpu:'Host CPU',cores:'Control',gpu:'AI accelerator',lanes:'Matrix engine',aux:'Host',mem:'DRAM',link:'PCIe',bus:'Shared',media:'NVMe SSD',fabric:'SoC fabric'}

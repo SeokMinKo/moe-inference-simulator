@@ -23,6 +23,55 @@ assert.equal(new Set(Object.values(H.COMPUTE).map(c=>c.servingId).filter(Boolean
 assert.deepEqual(['AI PC','Mobile AP','Workstation / Edge'].map(group=>Object.values(H.COMPUTE).filter(c=>c.group===group).length),[6,4,7]);
 const keys=['fp16','fp8','int8','int4'];
 const https=/^https:\/\/[^\s"'<>]+$/;
+const evidence={
+  sm8850:["https://arxiv.org/html/2606.13740v1"],
+  sm8750:["https://arxiv.org/html/2606.13740v1"],
+  dimensity9500:["https://nanoreview.net/en/soc/mediatek-dimensity-9500"],
+  a19pro:["https://en.wikipedia.org/wiki/Apple_A19","https://nanoreview.net/en/soc/apple-a19-pro"],
+  rtx5090:["https://images.nvidia.com/aem-dam/Solutions/geforce/blackwell/nvidia-rtx-blackwell-gpu-architecture.pdf"],
+  rtxpro6000:["https://www.nvidia.com/content/dam/en-zz/Solutions/design-visualization/quadro-product-literature/pdf/NVIDIA-RTX-Blackwell-PRO-GPU-Architecture-v1_1.pdf"]
+};
+const mobile=require('../serving/mobile-ap-roofline.js').MOBILE_AP_HARDWARE;
+function checkEvidence(id,entry){
+  assert.ok(evidence[id],id+' missing approved numeric references');
+  assert.match(entry.sourceUrl,https,id);
+  assert.deepEqual(entry.evidenceUrls,evidence[id],id);
+  assert.match(entry.bandwidthNote,/GB\/s/,id);
+  for(const [i,url] of entry.evidenceUrls.entries()){
+    assert.match(url,https,id);
+    assert.notEqual(url,entry.sourceUrl,id);
+    assert.ok(entry.evidenceLabels[i]?.trim(),id);
+    assert.ok(docs.includes(url),id);
+  }
+}
+for(const [id,c] of Object.entries(H.COMPUTE)){
+  if(c.confidence==='third-party'||evidence[id]){
+    checkEvidence(id,c);
+    checkEvidence(id,presets[c.servingId]);
+    assert.equal(presets[c.servingId].bandwidthNote,c.bandwidthNote,id);
+  }
+  for(const p of Object.values(c.precisions)){
+    if(p.confidence==='third-party'||evidence[id])checkEvidence(id,p);
+    if(c.group==='Mobile AP'&&p.peak!==null)assert.equal(p.confidence,'third-party',id);
+  }
+}
+for(const tier of Object.values(H.MEM)){
+  if(tier.confidence==='third-party'||evidence[tier.platform])checkEvidence(tier.platform,tier);
+  if(H.COMPUTE[tier.platform]?.group==='Mobile AP')assert.equal(tier.confidence,'third-party',tier.platform);
+}
+for(const [id,key] of [['dimensity9500','dimensity_9500'],['a19pro','apple_a19_pro']]){
+  checkEvidence(id,mobile[key]);
+  assert.equal(mobile[key].memory.theoreticalGBs,H.COMPUTE[id].bw);
+  assert.equal(mobile[key].npu.peak.int8TOPS,H.COMPUTE[id].peak);
+}
+for(const html of [roof,read('batch.html'),batch]){
+  assert.equal(html.split('</head>')[0].split('<link rel="icon" href="data:,">').length,2,'Use one inline favicon');
+}
+assert.deepEqual([H.PEAK_MIN,H.PEAK_MAX],[0.01,100000]);
+assert.deepEqual(require('../diagnosis.js').limits.peak,[H.PEAK_MIN,H.PEAK_MAX]);
+assert.ok(roof.includes('id="peak-override" type="number" min="'+H.PEAK_MIN+'" max="'+H.PEAK_MAX+'"'));
+assert.ok(read('silicon.js').includes(H.COMPUTE.halo.sourceUrl));
+console.log('Evidence OK: 4 mobile estimates, 2 NVIDIA PDFs, 3 favicons, Peak '+H.PEAK_MIN+'..'+H.PEAK_MAX);
 for(const [id,c] of Object.entries(H.COMPUTE)){
   assert.deepEqual(Object.keys(c.precisions),keys,id);
   assert.equal(H.rate(c.precisions[c.defaultPrecision]),c.peak,id);

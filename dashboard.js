@@ -122,7 +122,7 @@
     Hardware.precisionOptions(by('precision'),v.system);
     by('hw-trust').textContent=Hardware.describe(v.system,v.precision,v.peak);
     by('hw-trust').classList.toggle('estimate',c?.confidence==='third-party'||Hardware.rate(p)==null);
-    Hardware.sourceLink(by('hw-source'),p.source,p.sourceUrl);
+    Hardware.renderSources(by('hw-source'),by('hw-evidence-links'),p);
     // Keep nominal options in the list, but show the actual bandwidth after manual edits.
     for(const [id,tier,rate] of [['ram',m,v.bw],['offload',s,v.ssdBW]]){
       for(const opt of by(id).options)opt.textContent=options[id][opt.value];
@@ -131,7 +131,10 @@
     by('peak').parentNode.firstChild.textContent='Peak · '+Hardware.unit(v);
     by('hw-note').textContent=manual?'미공개(수동 입력) · Peak 입력 필요':
       `${num(v.memory)} GB · 실효 ${num(eff.bw,3)} GB/s · ${num(eff.peak,3)} ${Hardware.unit(v)}`;
+    const discrete=['rtx5090','rtxpro6000','r9700','w7900'].includes(v.system);
+    if(discrete)by('hw-note').textContent+=' · 외장 GPU · VRAM 단일 계층';
     by('hw-details').textContent=[
+      discrete?'외장 GPU의 VRAM 용량·대역폭을 단일 메모리 계층으로 근사합니다. 호스트 RAM과 PCIe를 분리하려면 Serving Simulator를 사용하세요.':'',
       p.note,
       !manual&&v.peak!==Hardware.rate(p)?'Peak를 직접 변경했습니다.':'',
       m?m.note:'메모리는 현재 설정값을 사용합니다.',
@@ -644,6 +647,8 @@
       const val = by(key).value;
       v[key] = typeof defaults[key] === 'number' ? (val === '' ? NaN : Number(val)) : val;
     }
+    v.precision=Hardware.normalizePrecision(v.system,v.precision);
+    by('precision').value=v.precision;
     by('profile').value = manual ? 'Custom' : Lab.profileFor(v);
     describeHardware(v);
     let r;
@@ -651,8 +656,8 @@
       if(!Number.isFinite(v.peak))throw Error('Hardware에서 Peak ('+Hardware.unit(v)+')를 직접 입력하세요.');
       r = Bench.predict(v);
     } catch (error) {
-      if(!Number.isFinite(v.peak)&&location.protocol.startsWith('http')){
-        history.replaceState(null,'','?'+encoded({...v,peak:''}));
+      if(!Hardware.validPeak(v.peak)&&location.protocol.startsWith('http')){
+        history.replaceState(null,'','?'+encoded({...v,peak:by('peak').value}));
       }
       by('error').hidden = false;
       by('error').textContent = error.message;
