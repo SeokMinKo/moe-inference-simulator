@@ -191,7 +191,8 @@ const url = process.env.LAB_URL || 'http://127.0.0.1:8844/';
       assert.match(await page.innerText('main'), /59.57/);
       await page.click('[data-view="storage"]');
       await page.click('#handoff');
-      await page.waitForSelector('#layers', { state: 'attached' });
+      // The static input holds 75 until tests-init.js imports the Qwen4 scenario.
+      await page.waitForSelector('#lb-output .lb-metrics');
       assert.equal(await page.inputValue('#layers'), '40');
       assert.equal(await page.inputValue('#experts'), '256');
       assert.equal(await page.inputValue('#context'), '8192');
@@ -270,6 +271,7 @@ const url = process.env.LAB_URL || 'http://127.0.0.1:8844/';
       const fio = {jobs:[{'job options':{bs:'128k',iodepth:16,rw:'randread'},
         read:{bw_bytes:2000000000,clat_ns:{percentile:{'99.000000':45000}}}}]};
       await page.setInputFiles('#fio-files', {name:'read.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(fio))});
+      await page.waitForFunction(() => document.querySelector('#curve').value !== '');
       assert.equal(JSON.parse(await page.inputValue('#curve'))[0].p99,45);
       await page.click('nav [data-view="storage"]');
       assert.match(await page.innerText('main'), /128 KiB \/ QD 16/);

@@ -40,9 +40,12 @@ function roofline(query) {
   const html = require('node:fs').readFileSync('roofline-lab/index.html','utf8');
   const {document, HTMLSelectElement} = require('linkedom').parseHTML(html);
   Object.defineProperty(HTMLSelectElement.prototype, 'value', {configurable:true, value:'', writable:true});
-  const scope = {document,window:{},location:{search:query},URLSearchParams};
+  let copied;
+  const scope = {document,window:{},location:{search:query,origin:'https://example.org',pathname:'/roofline-lab/'},
+    navigator:{clipboard:{writeText:value=>{copied=value;}}},URLSearchParams};
   require('node:vm').runInNewContext(html.split('<script>')[1].split('</script>')[0],scope);
-  return {doc:document, api:scope.window.RooflineLab, state:scope.window.RooflineLab.getState()};
+  return {doc:document, api:scope.window.RooflineLab, state:scope.window.RooflineLab.getState(),
+    share:()=>{document.querySelector('#share').click();return new URL(copied).searchParams;}};
 }
 
 test('B4 current override does not alter the identical baseline preset or mask prefill overflow',()=>{
@@ -60,7 +63,8 @@ test('B5 unsupported shared parameters retain valid controls',()=>{
 });
 
 test('Roofline opens and resets to Qwen4, with both phases, sweep and working set in sync',()=>{
-  const {doc,api}=roofline('');
+  const {doc,api,share}=roofline('');
+  assert.equal(share().get('selected'),'qwen4');
   const current=()=>api.getState().selected;
   assert.equal(current(),'qwen4');
   for(const selector of ['#results','#decode-legend','#prefill-legend']){
@@ -74,6 +78,7 @@ test('Roofline opens and resets to Qwen4, with both phases, sweep and working se
   assert.doesNotMatch(doc.body.innerHTML.split('<script>')[0],/GLM-5[.]3|glm5_next/i);
   doc.querySelector('#results [data-model="qwen"]').click();
   assert.equal(current(),'qwen');
+  assert.equal(share().get('selected'),'qwen');
   assert.equal(doc.querySelector('#sweep-name').textContent,'Qwen3.8 Flash Next');
   doc.querySelector('#reset').click();
   assert.equal(current(),'qwen4');
@@ -82,6 +87,8 @@ test('Roofline opens and resets to Qwen4, with both phases, sweep and working se
   const old=roofline('?selected=glm&batch=4');
   assert.equal(old.state.selected,'qwen4');
   assert.equal(old.state.batch,4);
+  assert.equal(old.share().get('selected'),'qwen4');
+  assert.equal(old.share().get('batch'),'4');
   assert.match(old.doc.querySelector('#lab-import').textContent,/Qwen4/);
 });
 
