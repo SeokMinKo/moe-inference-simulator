@@ -1,5 +1,5 @@
 'use strict';
-importScripts('io-profile.js','model.js','serving/core.js','diagnosis.js','benchmarks.js','serving/presets.js','experiments.js');
+importScripts('io-profile.js','model.js','serving/core.js','hardware.js','diagnosis.js','benchmarks.js','serving/presets.js','experiments.js');
 self.onmessage=({data})=>{
   try {
     if(data.kind==='repeat')self.postMessage(Experiments.repeats(data.v,Lab.diagnose(data.v),32));

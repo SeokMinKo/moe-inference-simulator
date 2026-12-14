@@ -6,7 +6,7 @@
   "scripts": {
     "test": "node --test tests/*.test.cjs && npm --prefix serving test",
     "start": "python3 -m http.server 8000",
-    "check": "npm --prefix serving run check && node --check model.js && node --check dashboard.js && node --check charts.js && node --check silicon.js && node --check flow.js && node --check diagnosis.js && node --check benchmarks.js && node --check io-profile.js && node --check experiments.js && node --check lab-panels.js && node --check lab-bridge.js && node --check planner.js",
+    "check": "npm --prefix serving run check && node --check model.js && node --check dashboard.js && node --check charts.js && node --check silicon.js && node --check flow.js && node --check hardware.js && node --check diagnosis.js && node --check benchmarks.js && node --check io-profile.js && node --check experiments.js && node --check lab-panels.js && node --check lab-bridge.js && node --check planner.js",
     "stage": "npm --prefix serving run build:release && node scripts/stage.cjs",
     "benchmark": "node scripts/benchmark.cjs"
   },

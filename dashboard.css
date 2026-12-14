@@ -1344,3 +1344,15 @@ main .tools{flex-wrap:wrap}
  .archive small{margin-left:0}
  .advice details{max-width:155px}
 }
+
+#controls .hw-info summary {
+  line-height:1.55;
+  font-size:12px;
+  letter-spacing:0;
+  text-transform:none;
+  color:#a2dcd4;
+  cursor:pointer;
+}
+#controls .hw-info .helper{overflow-wrap:anywhere}
+#controls .hw-actions{display:flex;gap:6px;flex-wrap:wrap}
+#controls .hw-actions button,#edit-hardware{font-size:12px;padding:6px;flex:auto}

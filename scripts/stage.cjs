@@ -21,6 +21,7 @@ for (const name of [
   'lab-bridge.js',
   'charts.js',
   'flow.js',
+  'hardware.js',
   'diagnosis.js',
   'benchmarks.js',
   'model.js',

@@ -71,17 +71,14 @@ const Lab = (() => {
       source: 'https://huggingface.co/MiniMaxAI/MiniMax-M3.1-Flash',
     },
   };
-  const systems = {
-    halo: { name: 'AMD Strix Halo', memory: 128, bw: 256, peak: 60 },
-    spark: { name: 'NVIDIA DGX Spark', memory: 128, bw: 273, peak: 100 },
-    edge: { name: 'Mobile · 16 GB', memory: 16, bw: 85, peak: 45 },
-    large: { name: 'Unified · 512 GB', memory: 512, bw: 800, peak: 120 },
-  };
+  const hw=typeof module==='undefined'?Hardware:require('./hardware.js');
+  const systems=hw.systems;
   function systemName(v) {
-    const preset = systems[v.system] || v;
-    const family = {edge:'Mobile',large:'Unified',custom:'Custom'}[v.system] || preset.name;
-    const changed = ['memory','bw','peak'].some(k => preset[k] !== v[k]);
-    return family + ' · ' + v.memory + ' GB' + (changed && v.system !== 'custom' ? ' · Custom' : '');
+    const preset=systems[v.system],compute=hw.COMPUTE[v.system],ram=hw.MEM[v.ram];
+    const family=({edge:'Mobile',large:'Unified',custom:'Custom'})[v.system]||hw.names[v.system]||preset?.name;
+    const changed=preset?['memory','bw','peak'].some(k=>preset[k]!==v[k]):compute?.peak>0&&compute.peak!==v.peak;
+    const adjusted=ram&&(v.memory!==ram.capacity||v.bw!==ram.bw);
+    return [family,ram?.name,v.memory+' GB',changed||adjusted?'Custom':''].filter(Boolean).join(' · ');
   }
   function modelFor(v) {
     if (v.model !== 'custom') return models[v.model];
@@ -91,7 +88,7 @@ const Lab = (() => {
   }
   const defaults = {
     model: 'qwen',
-    system: 'halo',
+    system: 'halo',ram:'auto',offload:'auto',bwEff:100,computeEff:100,
     engine: 'gufo',
     bits: 4,
     batch: 1,
@@ -118,7 +115,7 @@ const Lab = (() => {
     shockPct:2, shockMs:12, seed:42, watts:0, curve:"",
   };
   const limits = {
-    watts:[0,1000000],
+    watts:[0,1000000],bwEff:[10,100],computeEff:[5,100],
     batch: [1, 64],
     prompt: [1, 1000000],
     depth: [0, 1000000],
@@ -130,7 +127,7 @@ const Lab = (() => {
     predictor:[0,100000], repick:[1,65536], kvKB:[0.001,1000000],
     readKB:[0,1048576], randomBW:[0,1000], hitPct:[-1,100], overlap:[0,100],
     prefetch:[0,100], pleLocal:[0,100], shockPct:[0,100], shockMs:[0,1000000], seed:[1,2147483647],
-    ssdBW: [0.05, 1000],
+    ssdBW: [0.05, 3072],
     lat: [0, 100000],
     qd: [1, 4096],
     memory: [1, 4096],
@@ -144,7 +141,7 @@ const Lab = (() => {
         !Number.isFinite(v[k]) ||
         v[k] < lo ||
         v[k] > hi ||
-        (['batch', 'prompt', 'depth', 'output', 'qd', 'budget', 'clients', 'layers', 'experts', 'topK', 'repick', 'seed'].includes(k) &&
+        (['bwEff','computeEff','batch', 'prompt', 'depth', 'output', 'qd', 'budget', 'clients', 'layers', 'experts', 'topK', 'repick', 'seed'].includes(k) &&
           !Number.isInteger(v[k]))
       )
         throw RangeError(k + ' · ' + lo + ' – ' + hi);
@@ -153,7 +150,8 @@ const Lab = (() => {
       mode: ['benchmark', 'e2e'],
       cacheMode: ['cold', 'warm', 'prefix', 'turn'],
       model: [...Object.keys(models), "custom"],
-      system: [...Object.keys(systems), "custom"],
+      system: [...Object.keys(systems),...Object.keys(hw.COMPUTE)],
+      ram:['auto',...hw.ramIDs],offload:['auto',...hw.flashIDs],
       engine: ['gufo', 'llama', 'raw'],
       bits: [4, 8, 16],
       sharing: [0, 1, 2],
@@ -229,6 +227,7 @@ const Lab = (() => {
 
   function prepare(v) {
     validate(v);
+    v=hw.effective(v);
     const points=profile.decode(v.curve);
     const req = request(v),
       geo = geometry(v);
@@ -412,6 +411,7 @@ const Lab = (() => {
 
   // Compute and DRAM can overlap. Their demands are not additive.
   function flow(v, r, phase) {
+    v=hw.effective(v);
     const p = r[phase];
     if (!r.feasible || !p?.tps) return null;
     const load = phase === 'prefill';
@@ -652,7 +652,7 @@ const Lab = (() => {
   }
 
   function sweep(v) {
-    const cap = { edge: 4, custom: 16, halo: 16, spark: 32, large: 64 }[v.system];
+    const cap = { edge: 4, custom: 16, halo: 16, spark: 32, large: 64 }[v.system]??(hw.mobile(v.system)?4:64);
     return [...new Set([...[1, 2, 4, 8, 16, 32, 64].filter((b) => b <= cap), v.batch])]
       .sort((a, b) => a - b)
       .map((batch) => {
@@ -669,7 +669,7 @@ const Lab = (() => {
           tpot: valid ? d.seconds * 1000 : null,
           ssdBW: valid ? d.ioGB / d.seconds : null,
           ssdGB: r.ssdGB,
-          bound: !valid ? '—' : {ssd:'SSD',dram:'DRAM',compute:'Compute'}[flow({...v,batch},r,'decode').dominant],
+          bound: !valid ? '—' : {ssd:hw.device(v),dram:'DRAM',compute:'Compute'}[flow({...v,batch},r,'decode').dominant],
         };
       });
   }

@@ -5,6 +5,8 @@
     form = by('controls');
   const { defaults, models, systems, limits } = Lab;
   const home = { ...defaults, mode: 'e2e', prompt: 4096, depth: 0 };
+  const {MEM,COMPUTE}=Hardware;
+  const tierOptions=ids=>Object.fromEntries(ids.map(id=>[id,MEM[id].name+' · '+MEM[id].bw+' GB/s']));
   const options = {
     mode: { e2e: 'End-to-End', benchmark: 'Benchmark · PP / TG' },
     scaleMetric: { tps: 'Decode · tok/s', tpot: 'TPOT · ms' },
@@ -19,7 +21,9 @@
     },
     cacheMode: { warm: 'Warm start', cold: 'Cold start', prefix: 'Prefix hit', turn: 'Multi-turn' },
     model: Object.fromEntries(Object.entries(models).map(([k, m]) => [k, m.name])),
-    system: Object.fromEntries(Object.entries(systems).map(([k, h]) => [k, h.name])),
+    system: {...Object.fromEntries(Object.entries(systems).map(([k,h])=>[k,h.name])),...Hardware.names},
+    ram: {auto:'기본값 / 직접 입력', ...tierOptions(Hardware.ramIDs)},
+    offload: {auto:'기본값 / 직접 입력', ...tierOptions(Hardware.flashIDs)},
     engine: Bench.engines,
     bits: { 4: '4-bit', 8: '8-bit', 16: '16-bit' },
     kvFormat: { fp16: 'FP16', int8: 'INT8', int4: 'INT4' },
@@ -27,14 +31,23 @@
     pressure: { weights: 'Weights', kv: 'KV cache', total: 'Total' },
   };
   options.model.custom = 'Custom MoE';
-  options.system.custom = 'Custom · Unified';
   const X = Experiments;
-  const select = (id, value) =>
-    `<select id="${id}" aria-label="${id === 'pressure' ? 'Memory pressure basis' : id}">${Object.entries(
-      options[id],
-    )
-      .map(([k, label]) => `<option value="${k}" ${k === String(value) ? 'selected' : ''}>${label}</option>`)
-      .join('')}</select>`;
+  function select(id,value){
+    const groupName=k=>id==='system'?(COMPUTE[k]?.group||'Systems'):
+      id==='ram'&&k!=='auto'?(k.startsWith('hbm')?'HBM':'LPDDR'):
+      id==='offload'&&k!=='auto'?(MEM[k].family==='hbf'?'High Bandwidth Flash':'Storage & interconnect'):'';
+    let group='',html='';
+    for(const [k,label] of Object.entries(options[id])){
+      const next=groupName(k);
+      if(next!==group){
+        if(group)html+='</optgroup>';
+        group=next;
+        if(group)html+='<optgroup label="'+group+'">';
+      }
+      html+='<option value="'+k+'" '+(k===String(value)?'selected':'')+'>'+label+'</option>';
+    }
+    return `<select id="${id}" aria-label="${id==='pressure'?'Memory pressure basis':id}">${html}${group?'</optgroup>':''}</select>`;
+  }
   const groups = [
     [
       'Deployment',
@@ -42,6 +55,8 @@
         mode: 'Mode',
         model: 'Model',
         system: 'System',
+        ram: 'Memory · DRAM / HBM',
+        offload: 'Storage · Offload',
         engine: 'Inference engine',
         bits: 'Weights',
         kvFormat: 'KV cache',
@@ -61,7 +76,7 @@
         budget: 'Token budget',
       },
     ],
-    ['Hardware', { memory: 'Memory · GB', bw: 'BW · GB/s', peak: 'Peak · TOPS', workspace: 'Reserve · GB',watts:'평균 소비전력 · W (0 미입력)' }],
+    ['Hardware', { memory: 'Memory · GB', bw: 'BW · GB/s', peak: 'Peak · TOPS', workspace: 'Reserve · GB', bwEff:'BW 효율 · %', computeEff:'연산 효율 · %',watts:'평균 소비전력 · W (0 미입력)' }],
     [
       'Storage & routing',
       { ssdBW: 'SSD · GB/s', lat: 'Latency · µs', qd: 'Queue depth', sharing: 'Expert overlap',
@@ -76,10 +91,10 @@
       const controls = Object.entries(fields)
         .map(([k, title]) => {
           const [min, max] = limits[k] || [];
-          const step = ['batch', 'depth', 'prompt', 'output', 'qd', 'clients', 'budget', 'layers', 'experts', 'topK', 'repick', 'seed'].includes(k)
+          const step = ['bwEff','computeEff','batch', 'depth', 'prompt', 'output', 'qd', 'clients', 'budget', 'layers', 'experts', 'topK', 'repick', 'seed'].includes(k)
             ? 1
             : 'any';
-          return `<label class="${['model', 'system', 'engine', 'sharing', 'mode', 'profile', 'cacheMode', 'budget','watts'].includes(k) ? 'wide' : ''}">${title}${
+          return `<label class="${['model', 'system', 'ram', 'offload', 'engine', 'sharing', 'mode', 'profile', 'cacheMode', 'budget','watts'].includes(k) ? 'wide' : ''}">${title}${
             options[k]
               ? select(k, defaults[k])
               : `<input type="number" required id="${k}" min="${min}" max="${max}" step="${step}">`
@@ -90,8 +105,32 @@
     })
     .join('');
   form.insertAdjacentHTML('beforeend','<input id="curve" type="hidden">');
+  by('offload').parentElement.insertAdjacentHTML('afterend',
+    '<details class="wide hw-info"><summary id="hw-note"></summary><p class="helper" id="hw-details"></p><button type="button" id="edit-hardware">Hardware 수치 조정</button></details>');
+  by('edit-hardware').onclick=()=>by('memory').focus();
+  by('computeEff').parentElement.insertAdjacentHTML('afterend',
+    '<div class="wide hw-actions"><button type="button" id="roof-eff">Roofline · 70 / 35%</button><button type="button" id="full-eff">모두 100%</button></div>');
+  for(const [id,bw,peak] of [['roof-eff',70,35],['full-eff',100,100]]){
+    by(id).onclick=()=>{remember();by('bwEff').value=bw;by('computeEff').value=peak;render();};
+  }
+  function describeHardware(v){
+    const c=COMPUTE[v.system],m=MEM[v.ram],s=MEM[v.offload],eff=Hardware.effective(v);
+    const manual=v.system==='jalapeno'&&!Number.isFinite(v.peak);
+    by('peak').parentNode.firstChild.textContent='Peak · '+Hardware.unit(v);
+    by('hw-note').textContent=manual?'Jalapeño · Peak 입력 필요':
+      `${num(v.memory)} GB · 실효 ${num(eff.bw,3)} GB/s · ${num(eff.peak,3)} ${Hardware.unit(v)}`;
+    by('hw-details').textContent=[
+      c&&c.peak?c.prec+' 기준. '+c.note:manual?'공개 Peak가 없어 직접 입력해야 합니다.':'',
+      c&&c.peak&&v.peak!==c.peak?'Peak를 직접 변경했습니다.':'',
+      m?m.note:'메모리는 현재 설정값을 사용합니다.',
+      m&&(m.capacity!==v.memory||m.bw!==v.bw)?'메모리 설정을 직접 변경했습니다.':'',
+      s?s.note:'',
+      '오프로딩 상한 '+num(v.ssdBW,3)+' GB/s. 저장장치 용량은 DRAM에 포함하지 않습니다.',
+      '가상 조합입니다. Hardware에서 효율을, Storage & routing에서 지연과 QD를 조정하세요.'
+    ].filter(Boolean).join(' ');
+  }
   by('ssdBW').closest('details').querySelector('summary').insertAdjacentHTML('afterend',
-    '<label>저장장치 시나리오<select id="drive"><option value="">직접 입력</option>'+
+    '<label>실효 I/O 예시<select id="drive"><option value="">직접 입력</option>'+
     Object.keys(IoProfile.drives).map(k=>'<option>'+k+'</option>').join('')+
     '</select></label><label>I/O 경로 · QD 예시<select id="io-path"><option value="">직접 입력</option>'+
     Object.entries(IoProfile.paths).map(([k,n])=>'<option value="'+k+'">'+k+' · QD '+n+'</option>').join('')+
@@ -342,11 +381,12 @@
     const { prefill: p, decode: d } = r;
     const legend = (fn) =>
       `<div class="legend">${phases.map((k) => `<span>${dot(k)}${phaseName(k)} · ${fn(r[k])}</span>`).join('')}</div>`;
+    const eff=Hardware.effective(v);
     const plots = `<div class="plots">
       ${panel(
         'Roofline',
-        `<small>Ridge · ${num((v.peak * 1000) / v.bw, 1)} op/B</small>`,
-        Plots.roof(v, r) + legend((a) => (a.tps ? sig(a.tops) + ' TOPS' : 'Unavailable')),
+        `<small>Ridge · ${num((eff.peak * 1000) / eff.bw, 1)} op/B</small>`,
+        Plots.roof(eff, r) + legend((a) => (a.tps ? sig(a.tops) + ' '+Hardware.unit(v) : 'Unavailable')),
       )}
       ${panel('Compatibility map', select('pressure', v.pressure), Plots.map(r) + legend((a) => a.region))}
     </div>`;
@@ -560,7 +600,7 @@
       kind = by('cacheMode').value;
     customForm.hidden=by('model').value!=='custom';
     for(const input of customForm.querySelectorAll('input'))input.disabled=customForm.hidden;
-    by('ssdBW').parentNode.firstChild.textContent=by('system').value==='edge'?'UFS · GB/s':'SSD · GB/s';
+    by('ssdBW').parentNode.firstChild.textContent=X.device({system:by('system').value,offload:by('offload').value})+' · GB/s';
     const hidden = {
       engine: e2e,
       cacheMode: !e2e,
@@ -592,8 +632,10 @@
       v[key] = typeof defaults[key] === 'number' ? (val === '' ? NaN : Number(val)) : val;
     }
     by('profile').value = manual ? 'Custom' : Lab.profileFor(v);
+    describeHardware(v);
     let r;
     try {
+      if(v.system==='jalapeno'&&!Number.isFinite(v.peak))throw Error('Jalapeño의 공개 연산 성능이 없습니다. Hardware에서 Peak를 직접 입력하세요.');
       r = Bench.predict(v);
     } catch (error) {
       by('error').hidden = false;
@@ -614,7 +656,7 @@
     last = v;
     by('fio-state').textContent=v.curve?'fio 측정점 '+IoProfile.decode(v.curve).length+'개 · log₂(BS·QD) 축에서 가까운 점 사용':'fio 미적용';
     by('fio-clear').disabled=!v.curve;
-    const compatible=k=>k.startsWith('UFS')===(v.system==='edge');
+    const compatible=k=>X.device(v)!=='HBF'&&k.startsWith('UFS')===(X.device(v)==='UFS');
     for(const opt of by('drive').options)opt.hidden=!!opt.value&&!compatible(opt.value);
     by('drive').value=v.curve||v.randomBW?'':Object.keys(IoProfile.drives).find(k=>compatible(k)&&IoProfile.drives[k].every((n,i)=>n===[v.ssdBW,v.lat,v.qd,v.readKB][i]))||'';
     by('io-path').value=selectedPath&&IoProfile.paths[selectedPath]===v.qd?selectedPath:'';
@@ -623,7 +665,7 @@
     by('compat').hidden=fixed<=v.memory*.97;
     by('undo').disabled = !historyStack.length;
     by('count').textContent = saved.length || '';
-    by('system').selectedOptions[0].textContent=Lab.systemName(v);
+    by('system').selectedOptions[0].textContent=COMPUTE[v.system]||v.ram!=='auto'?options.system[v.system]:Lab.systemName(v);
     for(const opt of by('system').options)if(opt.value!==v.system)opt.textContent=options.system[opt.value];
     const fit = [r.prefill,r.decode].filter(p=>p.calibrated).length;
     const badge = fit===2?'엔진 보간':fit?'일부 엔진 보간':'분석 추정 · 미검증';
@@ -652,12 +694,12 @@
               : overview(v, r);
     if(view==='overview'||view==='storage')main.insertAdjacentHTML('beforeend',summaryTools());
     if(view!=='bench')main.insertAdjacentHTML('afterbegin',archiveNotice()+capacityHint(v,r));
-    if(v.system==='edge') {
+    if(X.device(v)!=='SSD') {
       const walker=document.createTreeWalker(main,NodeFilter.SHOW_TEXT);
       while(walker.nextNode()){
         const n=walker.currentNode;
         if(!n.parentElement.closest('a,svg,.preserve,button,.cases')&&/\bSSD\b/.test(n.data))
-          n.data=n.data.replace(/\bSSD\b(?! Serving)/g,'UFS');
+          n.data=n.data.replace(/\bSSD\b(?! Serving)/g,X.device(v));
       }
     }
     if (view === 'overview') { Signals.bind(traceResult || r);Board.bind();bindInspector(v,r); }
@@ -673,7 +715,7 @@
       main.insertAdjacentHTML(
         'beforeend',
         info(
-          'Peak TOPS는 변경 가능한 시나리오 가정입니다. 모델과 하드웨어의 실제 지원 여부를 보장하지 않습니다.',
+          '연산 Peak는 변경 가능한 시나리오 가정입니다. 모델과 하드웨어의 실제 지원 여부를 보장하지 않습니다.',
         ),
       );
     if (v.mode === 'e2e' && view !== 'bench')
@@ -749,7 +791,7 @@
         ['설정 QD',v.qd],['동시 요청 수 추정',p.waves?num(p.requests/p.waves):'—'],['Expert 적중 추정',pct(Math.max(0,1-miss/(selections*frequency)))],
         ['Expert 읽기',num(miss*1000,4)+' MB'],['PLE 읽기',num((p.ioGB-miss)*1000,4)+' MB'],['I/O 서비스',num(p.ioMs,3)+' ms']
       ].map(([k,n])=>`<div><small>${k}</small><b>${n}</b></div>`).join('')}</div>`+
-      info(`시작 적재는 순차 ${num(Math.min(v.ssdBW,v.bw))} GB/s, Expert·PLE의 대역폭 상한은 ${num(Math.min(v.ssdBW,v.randomBW||v.ssdBW,v.bw))} GB/s입니다.${v.curve?' fio 측정 대역폭이 이보다 낮으면 측정값을 적용합니다.':''} 동시 요청 수는 명령 수 ÷ 처리 차수로 근사합니다. 실제 Outstanding QD는 측정하지 않습니다. Expert hit는 메모리에 들어가는 양을 넘을 수 없습니다.`)+
+      info(`시작 적재는 순차 ${num(Math.min(v.ssdBW,Hardware.effective(v).bw))} GB/s, Expert·PLE의 대역폭 상한은 ${num(Math.min(v.ssdBW,v.randomBW||v.ssdBW,Hardware.effective(v).bw))} GB/s입니다.${v.curve?' fio 측정 대역폭이 이보다 낮으면 측정값을 적용합니다.':''} 동시 요청 수는 명령 수 ÷ 처리 차수로 근사합니다. 실제 Outstanding QD는 측정하지 않습니다. Expert hit는 메모리에 들어가는 양을 넘을 수 없습니다.`)+
       info(`연산·메모리와 I/O 중 짧은 시간의 ${num(v.overlap*v.prefetch/100)}%를 숨깁니다. 설정한 중첩 비율 × 프리페치 적시 도착률로 계산하며 오예측에 따른 추가 바이트는 제외합니다.`));
   }
   let traceResult,eventsOn=params.get('trace')==='events';
@@ -772,10 +814,10 @@
       const base=Lab.diagnose(v,false)[stage],next=Lab.diagnose({...v,[key]:val},false)[stage];
       const relevant=k==='ssd'?`평균 ${num(f.ssd.gb/f.seconds,3)} GB/s · 설정 대비 ${pct(f.ssd.gb/f.seconds/v.ssdBW)} · 읽기 ${num(f.ssd.gb*1000,3)} MB`:
         k==='dram'?`전송 ${num(p.traffic,3)} GB · ${num(p.traffic/f.seconds,2)} GB/s · 상주 ${num(Math.min(r.total,v.memory))} GB`:
-        `연산량 ${num(p.work,2)} GOP · ${num(p.tops,3)} TOPS · 연산 집약도 ${num(p.oi,2)} op/B`;
+        `연산량 ${num(p.work,2)} GOP · ${num(p.tops,3)} ${Hardware.unit(v)} · 연산 집약도 ${num(p.oi,2)} op/B`;
       out.hidden=false;
       out.innerHTML=`<b>${storageLabel(v,k)} · ${phaseName(stage)} 시간 비중 ${pct(f[k].share)}</b><p>${relevant}</p>
-        <p>물리 모델 · ${num(v[key])}에서 ${num(val)} ${key==='peak'?'TOPS':'GB/s'}로 변경 시 전체 ${num(base.tps)} → ${num(next.tps)} tok/s (${num((next.tps/base.tps-1)*100,1)}% 변화)</p>
+        <p>물리 모델 · ${num(v[key])}에서 ${num(val)} ${key==='peak'?Hardware.unit(v):'GB/s'}로 변경 시 전체 ${num(base.tps)} → ${num(next.tps)} tok/s (${num((next.tps/base.tps-1)*100,1)}% 변화)</p>
         ${k==='dram'?allocationPanel(v,r):k==='ssd'&&stage==='decode'?serviceDetail(v,r):''}`;
       out.scrollIntoView({block:'nearest'});
     };
@@ -902,7 +944,7 @@
     }
     if(Number.isInteger(data.baseline)&&saved[data.baseline])baseline=data.baseline;
   }catch{}
-  const suggestName=v=>[X.title(v),v.memory+'GB',X.device(v)+' '+v.ssdBW,'B'+v.batch,...(v.model==='custom'?['R'+v.repick]:[])].join(' · ');
+  const suggestName=v=>[X.title(v),...(COMPUTE[v.system]||v.ram!=='auto'?[Lab.systemName(v)]:[v.memory+'GB']),X.device(v)+' '+v.ssdBW,'B'+v.batch,...(v.model==='custom'?['R'+v.repick]:[])].join(' · ');
   function saveCase(v,name,pin=false){
     if(saved.length>=50){notify('최대 50개까지 저장할 수 있습니다. 비교 탭에서 정리하세요.');return;}
     saved.push({name,v:{...v},trace:eventsOn,snapshot:metricSnapshot(v),recipe:view==='design'||cachedPlan?.rows.some(p=>p.v===v||JSON.stringify(p.v)===JSON.stringify(v))?recipe():undefined});
@@ -966,10 +1008,10 @@
     const goal=spec.mode==='goal';
     const field=(key,label,type='text')=>`<label>${label}<input id="plan-${key}" type="${type}" value="${escape(spec[key])}" ${type==='number'?'min="0.00001" step="any"':''}></label>`;
     return summaryTools()+panel('하드웨어 탐색',`<div class="tools"><button data-plan="goal" aria-pressed="${goal}">목표 성능</button><button data-plan="axis" aria-pressed="${!goal}">Sweep</button></div>`,
-      info(goal?'후보 목록에서 요청당 Decode와 첫 토큰 시간 조건을 동시에 만족하는 조합을 찾습니다. DRAM 용량, 저장장치 대역폭, TOPS 순으로 작은 값을 우선합니다.':'한 번에 한 입력값만 바꿉니다. 나머지는 현재 실험의 설정을 사용합니다.')+
+      info(goal?'후보 목록에서 요청당 Decode와 첫 토큰 시간 조건을 동시에 만족하는 조합을 찾습니다. DRAM 용량, 저장장치 대역폭, 연산 Peak 순으로 작은 값을 우선합니다.':'한 번에 한 입력값만 바꿉니다. 나머지는 현재 실험의 설정을 사용합니다.')+
       `<form id="search-grid"><div class="grid-fields">${goal?
         field('speed','요청당 Decode 하한 · tok/s','number')+field('first','첫 토큰 상한 · 초','number')+
-        field('memory','DRAM 후보 · GB')+field('ssdBW',X.device(v)+' 후보 · GB/s')+field('peak','연산 후보 · TOPS'):
+        field('memory','DRAM 후보 · GB')+field('ssdBW',X.device(v)+' 후보 · GB/s')+field('peak','연산 후보 · '+Hardware.unit(v)):
         `<label>변경할 항목<select id="plan-axis">${Object.entries(X.axes).map(([k,label])=>`<option value="${k}" ${k===spec.axis?'selected':''}>${label}</option>`).join('')}</select></label>`+field('values','비교할 값')}
       </div><div class="tools"><button class="action" type="submit">${goal?'조합 찾기':'Sweep 실행'}</button>
         <small>쉼표로 구분 · 목록당 64개, 최대 2,048조합</small></div></form>`)+
@@ -1010,14 +1052,14 @@
         const picks=goal&&best?rows.filter(x=>x.pass):rows;
         const fastest=rows.reduce((a,b)=>(a.per||0)>=(b.per||0)?a:b);
         const first=rows.find(p=>p.per>=max*0.95);
-        const intro=goal?(best?`후보 내 추천 · DRAM ${best.v.memory} GB · ${X.device(v)} ${best.v.ssdBW} GB/s · ${best.v.peak} TOPS`:'목표를 만족하는 후보가 없습니다.'):
+        const intro=goal?(best?`후보 내 추천 · DRAM ${best.v.memory} GB · ${X.device(v)} ${best.v.ssdBW} GB/s · ${best.v.peak} ${Hardware.unit(v)}`:'목표를 만족하는 후보가 없습니다.'):
           first?`비교 범위 최고 속도의 95%에 도달하는 첫 지점 · ${X.axes[spec.axis]} ${first.v[spec.axis]}`:'Decode 가능한 후보가 없습니다.';
         const summary=best?`요청당 ${num(best.per)} tok/s · 첫 토큰 ${secs(best.ttft)} · ${count} / ${rows.length}개 충족. 전체 후보를 CSV에 포함합니다.`:
           fastest.per?`최고 ${num(fastest.per)} tok/s · 이때 첫 토큰 ${secs(fastest.ttft)} · ${rows.length}개 계산`:'메모리, 출력 길이와 후보 목록을 확인하세요.';
         const recommended=best?rows.findIndex(x=>x.pass):-1;
         const apply=recommended<0?'':`<button class="action" data-result="${recommended}">추천 조합 적용</button>`;
         out.innerHTML=`<div class="row"><h2>${intro}</h2><div class="tools">${apply}<button id="export-plan">CSV 내보내기</button></div></div>`+info(summary)+
-          table([...(goal?['GB','GB/s','TOPS']:[X.axes[spec.axis]]),'요청당 tok/s','TTFT','E2E','MB/step','병목','적용'],
+          table([...(goal?['GB','GB/s',Hardware.unit(v)]:[X.axes[spec.axis]]),'요청당 tok/s','TTFT','E2E','MB/step','병목','적용'],
             picks.slice(0,64).map(p=>{
               const i=rows.indexOf(p);
               return tr([...(goal?[p.v.memory,p.v.ssdBW,p.v.peak]:[p.v[spec.axis]]),
@@ -1098,8 +1140,8 @@
     let data;
     if(kind==='serving')data={...X.serving(v,r),common:1};
     if(kind==='batch')data=X.batch(v,r);
-    if(kind==='roof')data={...(v.model==='qwen'?{selected:'qwen4'}:{}),capOverride:v.memory,bwOverride:v.bw,peakOverride:v.peak,batch:v.batch,bits:v.bits,
-      promptTokens:r.fresh,context:r.start+r.fresh,bwEff:100,computeEff:100,routing:['same','independent','disjoint'][v.sharing]};
+    if(kind==='roof')data={...(v.model==='qwen'?{selected:'qwen4'}:{}),...Hardware.roof(v),batch:v.batch,bits:v.bits,
+      promptTokens:r.fresh,context:r.start+r.fresh,routing:['same','independent','disjoint'][v.sharing]};
     url.search=new URLSearchParams({...data,fromLab:encoded(v)});
     return url.href;
   }
@@ -1117,15 +1159,10 @@
   }
 
 
-  fill({
-    ...(params.get('mode') === 'benchmark' || (!params.has('mode') && params.has('depth')) ? defaults : home),
-    ...(Object.hasOwn(systems, params.get('system')) ? systems[params.get('system')] : {}),
-    ...Object.fromEntries(
-      Object.keys(defaults)
-        .filter((k) => params.has(k))
-        .map((k) => [k, params.get(k)]),
-    ),
-  });
+  const initial=params.get('mode')==='benchmark'||(!params.has('mode')&&params.has('depth'))?defaults:home;
+  fill(Hardware.configure(initial,Object.fromEntries(
+    Object.keys(defaults).filter(k=>params.has(k)).map(k=>[k,params.get(k)])
+  )));
   by('fio-load').onclick=()=>by('fio-files').click();
   by('fio-clear').onclick=()=>{remember();by('curve').value='';render();};
   by('fio-files').onchange=async e=>{
@@ -1152,7 +1189,6 @@
     }
     if(e.target.id==='topology') loadTopology();
     else if(customForm.contains(e.target)) by('topology').value='';
-    if(e.target.id==='system' && e.target.value==='custom'){render();return;}
     if (e.target.id === 'profile') {
       manual = by('profile').value === 'Custom';
       if (manual) by('prompt').focus();
@@ -1176,8 +1212,11 @@
     }
     if (e.target.id === 'cacheMode' && e.target.value === 'turn' && !Number(by('depth').value))
       by('depth').value = 8192;
-    if (e.target.id === 'system')
-      for (const k of ['memory', 'bw', 'peak']) by(k).value = systems[e.target.value][k];
+    if(['system','ram','offload'].includes(e.target.id)){
+      const patch=Hardware.configure({},{[e.target.id]:e.target.value});
+      for(const [key,value] of Object.entries(patch))by(key).value=value;
+      if(e.target.id==='system'&&e.target.value==='jalapeno')by('peak').focus();
+    }
     render();
   };
   main.onchange = (e) => {

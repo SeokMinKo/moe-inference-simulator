@@ -44,7 +44,7 @@ function chip(x,y,w,h,label,sub){
  );
 }
 function flash(h,v,read,f,fmt){
- const mobile=v.system==='edge';
+ const mobile=Hardware.device(v)==='UFS';
  if(mobile){
   // Functional cutaway of a soldered flash package with stacked NAND.
   let b=box(0,80,260,158,'#070911','none',12)+box(0,76,260,158,'#192a35','#517286',12)+box(5,81,250,148,'url(#solder)','none',10);
@@ -56,7 +56,7 @@ function flash(h,v,read,f,fmt){
   b+=chip(28,122,75,70,'UFS','CTRL')+pin(19,95)+pin(240,95)+pin(240,215)+pin(19,215);
   b+=mid(179,213,'BGA',12,'#b8cccb');
   b+=read?lane('ssd','M27 158H1'):'';
-  return txt(0,29,'UFS package',21,'#eff4ff',620)+txt(258,29,fmt(f.ssd.share*100,1)+'%',18,level[f.ssd.level],620,'end')+
+  return txt(0,29,v.offload==='ufs5'?'UFS 5.0':'UFS package',21,'#eff4ff',620)+txt(258,29,fmt(f.ssd.share*100,1)+'%',18,level[f.ssd.level],620,'end')+
   txt(1,54,fmt(v.ssdBW)+' GB/s  ·  QD '+v.qd+'  ·  '+fmt(v.lat)+' µs',15,'#afbaca')+b;
  }
  let board=box(1,81,258,157,'#060b0f','none',9)+box(0,76,258,157,'url(#substrate)','#548276',8)+box(0,76,258,157,'url(#traces)','none',8);
@@ -64,7 +64,7 @@ function flash(h,v,read,f,fmt){
  board+=nTimes(7,i=>path(`M147 ${91+i*6}h-14l-21 21h-12M147 ${213-i*6}h-14l-21 -21h-12M50 ${137+i*6}h-26`,'#579a89',1.45));
  board+=chip(142,89,100,57,'NAND','FLASH')+chip(142,161,100,57,'NAND','FLASH');
  board+=nTimes(14,i=>box(44+i*5,110,2.4,92,'#9a9582','#362d20',.7));
- board+=chip(38,116,78,80,'NVMe','CTRL');
+ board+=chip(38,116,78,80,Hardware.device(v)==='HBF'?'HBF':'NVMe','CTRL');
  board+=nTimes(5,i=>box(43+i*15,93,9,6,'#7c6956','#c4b89b',1)+box(43+i*15,209,9,6,'#7c6956','#c4b89b',1));
  board+=pin(250,84)+pin(250,224)+pin(33,84)+pin(33,224);
  return txt(1,29,h.media,21,'#eff4ff',620)+txt(258,29,fmt(f.ssd.share*100,1)+'%',18,level[f.ssd.level],620,'end')+
@@ -111,7 +111,7 @@ function soc(h,v,r,f,fmt){
  s+=box(339,137,108,101,'#1b3038','#488685',4)+mid(393,160,'Memory',16,'#d0efeb',600)+mid(393,181,'controller',15,'#ccdadb')+mid(393,222,'PHY',13,'#9eccc8');
  s+=nTimes(7,i=>path(`M137 ${151+i*12}h12m177 0h13`,'#596579',1.6));
  s+=lane('ssd','M0 158H25L42 175V198H137L153 182H321L338 198H428V191H456L467 158H480',f.ssd.gb>0);
- s+=box(33,264,414,97,'url(#accelerator)','#616b95',4)+txt(45,290,h.gpu,17,'#e5eaff',620)+txt(45,314,h.lanes,14,'#bfc8e2')+txt(45,340,fmt(v.peak)+' TOPS',16,'#e4ebff',600);
+ s+=box(33,264,414,97,'url(#accelerator)','#616b95',4)+txt(45,290,h.gpu,17,'#e5eaff',620)+txt(45,314,h.lanes,14,'#bfc8e2')+txt(45,340,fmt(v.peak)+' '+Hardware.unit(v),16,'#e4ebff',600);
  s+=box(193,273,244,79,'#101828','#495785',3);
  const tiles=v.system==='halo'?10:v.system==='spark'?6:8;
  const pitch=232/tiles;
@@ -183,7 +183,20 @@ const small=matchMedia('(max-width: 760px), (min-width: 850px) and (max-width: 1
 let selected='all',expanded=false;
 function render(v,r,phase,paused,format){
  const {bytes,fmt,duration,percentage,icon}=format;
- const h=hardware[v.system] || hardware.large;
+ const h={...(hardware[v.system]||hardware.large)};
+ const ramPreset=Hardware.MEM[v.ram],offload=Hardware.MEM[v.offload],compute=Hardware.COMPUTE[v.system];
+ const device=Hardware.device(v),name=Lab.systemName(v);
+ if(compute)Object.assign(h,{pkg:Hardware.names[v.system],gpu:compute.group,lanes:compute.peak?compute.prec:'User peak'});
+ if(ramPreset){
+   const [mem,bus]=ramPreset.name.split(' · ');
+   Object.assign(h,{mem,bus:mem==='HBM3E'?'HBM':bus});
+ }
+ if(offload||device==='UFS')Object.assign(h,{
+   media:offload?.name||'UFS flash',
+   link:device==='HBF'?'UCIe':device==='UFS'?'UFS host':offload.name
+ });
+ if(offload||ramPreset)delete h.ref;
+ v=Hardware.effective(v);
  const stage=r.decode.absent?'prefill':phase,p=r[stage],pp=stage==='prefill',f=Lab.flow(v,r,stage);
  const title=`<div class="row flow-title"><h2>${icon('flow')}System architecture</h2>
  <div class="flow-tools"><div class="segment">${['prefill','decode'].map(k=>`<button data-phase="${k}" aria-pressed="${stage===k}" ${r[k].absent?'disabled':''}>${k==='prefill'?'Prefill':'Decode'}</button>`).join('')}</div>
@@ -196,7 +209,7 @@ function render(v,r,phase,paused,format){
  const sw=r.connected?'Fixed batch':p.calibrated?Bench.engines[v.engine]:'Roofline';
  const algo={qwen:'GDN + QSA',ink:'SWA + global',m4:'MSA2',mini:'MSA',glm:'MLA (추정)'}[v.model] || 'Custom KV';
  const step=pp?(r.startupGB?'Load + Prefill':'Prefill'):'Decode step';
- const labels={ssd:v.system==='edge'?'UFS':'SSD',dram:'DRAM',compute:'Compute'};
+ const labels={ssd:device,dram:'DRAM',compute:'Compute'};
  const pipeline=[
   ['Runtime',sw,`Batch ${v.batch} · ${fmt(pp?p.tokens:v.batch)} tok`],
   ['Attention',algo,'KV · '+v.kvFormat.toUpperCase()],
@@ -213,9 +226,9 @@ function render(v,r,phase,paused,format){
  ];
  const metric=k=>`<div data-level="${f[k].level}" class="board-meter" data-part="${k}"><div><span>${labels[k]}</span><strong>${duration(f[k].time)}</strong><b>${percentage(f[k].share)}</b></div><span class="meter"><i style="width:${f[k].share*100}%"></i></span></div>`;
  const spec=h.ref?`<a href="${h.ref}" rel="noopener" target="_blank">기준 하드웨어 사양</a>`:'가상 장치 프리셋';
- const modelNote=v.system==='edge'?'모바일은 UFS와 공유 LPDDR을 가정하고 UFS 설정의 대역폭과 지연을 사용합니다.':v.system==='large'?'통합 메모리 시스템의 예시 구조입니다.':'패키지와 내부 연결은 기능별로 재구성했습니다.';
+ const modelNote=compute||ramPreset||offload?'선택 조합에 효율을 적용한 추정입니다. 저장장치는 입력한 지연과 QD를 사용합니다.':v.system==='edge'?'모바일은 UFS와 공유 LPDDR을 가정하고 UFS 설정의 대역폭과 지연을 사용합니다.':v.system==='large'?'통합 메모리 시스템의 예시 구조입니다.':'패키지와 내부 연결은 기능별로 재구성했습니다.';
  return top+`
- <div class="flow-meta"><span>${Lab.systemName(v)}　/　${step} · ${duration(f.seconds)}</span><span class="bottleneck" data-level="${f[f.dominant].level}">시간 비중 · ${labels[f.dominant]} ${percentage(f[f.dominant].share)}</span></div>
+ <div class="flow-meta"><span>${name}　/　${step} · ${duration(f.seconds)}</span><span class="bottleneck" data-level="${f[f.dominant].level}">시간 비중 · ${labels[f.dominant]} ${percentage(f[f.dominant].share)}</span></div>
  <div class="sw-sequence">${pipeline.map(([label,value,detail])=>`<div><span>${label}</span><strong>${value}</strong><small>${detail}</small></div>`).join('')}</div>
  <div class="die-window">${schematic(v,r,p,f,h,stats,format,small.matches)}</div>
  <div class="inspect-bar"><span>구성 요소 분석</span>${['compute','dram','ssd'].map(k=>`<button data-inspect="${k}">${labels[k]}</button>`).join('')}<small>그림의 부품을 선택해도 됩니다.</small></div>

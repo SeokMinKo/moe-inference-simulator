@@ -37,6 +37,7 @@
  <div class="control-title"><h2><span class="stepno">02</span> Compute engine</h2></div>
  <label class="label" for="compute">NPU / GPU / TPU / Custom</label><select class="select" id="compute"></select>
  <p class="control-mini" id="compute-note"></p>
+ <a id="apply-hardware" style="display:inline-block;color:var(--cyan);font-size:13px;line-height:1.6;margin-top:10px"></a>
  <div class="control-divider"></div>
  <div class="control-title"><h2><span class="stepno">03</span> Workload</h2></div>
  <div class="label-row"><label for="batch">Decode batch / concurrent sequences</label><output class="value" id="batch-out">8</output></div><input class="slide" id="batch" type="range" min="1" max="128" value="8" step="1"><div class="quick" id="batch-buttons"><button data-batch="1">B1</button><button data-batch="8">B8</button><button data-batch="32">B32</button><button data-batch="128">B128</button></div>
@@ -75,6 +76,10 @@
 <script>
 'use strict';
 // Memory specs are interface/theoretical figures. GB is decimal 10^9 bytes.
+// BEGIN GENERATED HARDWARE
+'use strict';
+// One catalog for Inference Lab, its worker and the standalone Roofline build.
+const Hardware = (() => {
 const MEM = {
  ufs5:{name:'UFS 5.0',family:'flash',bw:10.8,capacity:512,kind:'STORAGE · STREAM',note:'삼성 발표 최대 순차 읽기 10.8 GB/s. Random/실효 스트림은 더 낮을 수 있음.',source:'Samsung Semiconductor (Jun 2026)'},
  pcie5:{name:'PCIe 5.0',family:'flash',bw:63.0,capacity:1024,kind:'INTERCONNECT · x16',note:'PCIe 5.0 ×16 대역폭 약 63 GB/s(단방향), 저장장치 실효 속도와 구별.',source:'PCI-SIG theoretical'},
@@ -100,6 +105,78 @@ const COMPUTE = {
  jalapeno:{name:'OpenAI / Broadcom Jalapeño · 수동 값',peak:0,prec:'수치 미공개',note:'Jalapeño는 공식 발표되었지만 공개 검증 가능한 TOPS 수치를 이 모델에 넣지 않았음. 고급 설정에서 수동 입력 필요.',source:'OpenAI / Broadcom',group:'OpenAI'},
  custom:{name:'Custom accelerator · 수동 값',peak:0,prec:'USER INPUT',note:'고급 설정에서 Compute peak TOPS를 직접 입력하세요.',source:'user',group:'Custom'}
 };
+  const systems = {
+    halo: { name: 'AMD Strix Halo', memory: 128, bw: 256, peak: 60 },
+    spark: { name: 'NVIDIA DGX Spark', memory: 128, bw: 273, peak: 100 },
+    edge: { name: 'Mobile · 16 GB', memory: 16, bw: 85, peak: 45 },
+    large: { name: 'Unified · 512 GB', memory: 512, bw: 800, peak: 120 },
+  };
+  const names = {
+    qualcomm80:'Snapdragon X2 Elite',qualcomm45:'Snapdragon X Elite',
+    mtk48:'Genio 1200',mtk40:'Genio 700',h200:'NVIDIA H200 SXM',b200:'NVIDIA B200 SXM',
+    tpu6:'Google TPU v6e',tpu7:'TPU7x Ironwood',jalapeno:'Jalapeño',custom:'Custom · Unified'
+  };
+  const ramIDs=Object.keys(MEM).filter(k=>MEM[k].family==='dram');
+  const flashIDs=Object.keys(MEM).filter(k=>MEM[k].family!=='dram');
+  const mobile=id=>id==='edge'||COMPUTE[id]?.group?.endsWith('NPU');
+  const unit=v=>COMPUTE[v.system]?.prec.includes('TFLOPS')?'TFLOPS':'TOPS';
+  function device(v){
+    if(v.offload==='ufs5')return 'UFS';
+    if(MEM[v.offload]?.family==='hbf')return 'HBF';
+    if(v.offload==='pcie5'||v.offload==='pcie6')return 'PCIe';
+    return mobile(v.system)?'UFS':'SSD';
+  }
+  // Resolve presets before applying manual overrides, including those in shared URLs.
+  function configure(base,patch){
+    const v={...base},id=patch.system;
+    if(Object.hasOwn(systems,id)){
+      const {memory,bw,peak}=systems[id];
+      Object.assign(v,{memory,bw,peak,ram:'auto'});
+    }else if(Object.hasOwn(COMPUTE,id)&&id!=='custom'){
+      v.peak=COMPUTE[id].peak||'';
+      if(id==='h200'||id==='b200')v.ram=id==='h200'?'hbm':'hbmB';
+    }
+    const ram=patch.ram??(id==='h200'||id==='b200'?v.ram:null);
+    if(ramIDs.includes(ram))Object.assign(v,{memory:MEM[ram].capacity,bw:MEM[ram].bw});
+    if(flashIDs.includes(patch.offload)){
+      Object.assign(v,{ssdBW:MEM[patch.offload].bw,randomBW:0,curve:''});
+    }
+    return {...v,...patch};
+  }
+  function effective(v){
+    return {...v,peak:v.peak*(v.computeEff/100),bw:v.bw*(v.bwEff/100),computeEff:100,bwEff:100};
+  }
+  function roof(v){
+    const compute=Object.hasOwn(COMPUTE,v.system)?v.system:'custom';
+    const memory=ramIDs.includes(v.ram)?v.ram:undefined;
+    const baseline=flashIDs.includes(v.offload)?v.offload:undefined;
+    return {compute,...(memory?{memory}:{}),...(baseline?{baseline}:{}),
+      bwEff:v.bwEff,computeEff:v.computeEff,
+      ...(MEM[memory]?.capacity===v.memory?{}:{capOverride:v.memory}),
+      ...(MEM[memory]?.bw===v.bw?{}:{bwOverride:v.bw}),
+      ...(COMPUTE[compute].peak===v.peak?{}:{peakOverride:v.peak})};
+  }
+  function fromRoof(state,original){
+    const c=COMPUTE[state.compute],m=MEM[state.memory],peak=state.peakOverride??c.peak;
+    if(!peak)return null;
+    const system=state.compute==='custom'&&Object.hasOwn(systems,original.system)&&Number(original.peak)===peak
+      ?original.system:state.compute;
+    const values={system,peak,computeEff:state.computeEff};
+    const memory=state.capOverride??m.capacity,bw=state.bwOverride??m.bw;
+    if(m.family==='dram'){
+      const same=original.ram==='auto'&&state.capOverride!=null&&state.bwOverride!=null&&
+        memory===Number(original.memory)&&bw===Number(original.bw);
+      Object.assign(values,{ram:same?'auto':state.memory,memory,bw,bwEff:state.bwEff});
+    }else{
+      Object.assign(values,{offload:state.memory,ssdBW:bw*state.bwEff/100,randomBW:0,curve:''});
+    }
+    return values;
+  }
+  return {MEM,COMPUTE,systems,names,ramIDs,flashIDs,mobile,unit,device,configure,effective,roof,fromRoof};
+})();
+if(typeof module!=='undefined')module.exports=Hardware;
+// END GENERATED HARDWARE
+const {MEM,COMPUTE}=Hardware;
 // Keep Roofline IDs stable. The original 'qwen' URL means Qwen3.8.
 const MODEL_CATALOG = [
  {id:'qwen4',short:'QWEN4',name:'Qwen4-35B-A3B',mainB:35,extraB:20.5,activeB:3.8,expertCount:256,k:8,
@@ -213,7 +290,21 @@ function init(){const grid=$('#mem-grid');['flash','dram','hbf'].forEach((family
  sync();render();
 }
 function sync(){$('#compute').value=state.compute;$('#baseline').value=state.baseline;$('#batch').value=state.batch;$('#context').value=state.context;$('#prompt').value=state.promptTokens;$('#sweep-phase').value=state.sweepPhase;$('#bw-eff').value=state.bwEff;$('#compute-eff').value=state.computeEff;$('#routing').value=state.routing;$('#bw-override').value=state.bwOverride??'';$('#cap-override').value=state.capOverride??'';$('#peak-override').value=state.peakOverride??'';$$('#precision button').forEach(b=>b.classList.toggle('active',Number(b.dataset.bits)===state.bits));}
-function render(){const m=mprops(),c=cprops();$$('#mem-grid .mem-btn').forEach(b=>b.classList.toggle('selected',b.dataset.mem===state.memory));$('#mem-kind').textContent=m.kind;$('#memory-notes').textContent=m.note;$('#compute-note').textContent=c.note;$('#batch-out').textContent='B'+state.batch;$('#bw-eff-out').textContent=state.bwEff+'%';$('#compute-eff-out').textContent=state.computeEff+'%';
+function updateLabLink(){
+ const link=$('#apply-hardware');
+ const q=new URLSearchParams(new URLSearchParams(location.search).get('fromLab')||'');
+ const values=Hardware.fromRoof(state,Object.fromEntries(q));
+ if(!values){
+   link.removeAttribute('href');
+   link.textContent='고급 설정에 Peak를 입력하면 Inference Lab에 적용할 수 있습니다.';
+   return;
+ }
+ for(const [k,v] of Object.entries(values))q.set(k,v);
+ q.delete('plan');
+ link.href='../?'+q;
+ link.textContent=values.offload?'Inference Lab에 연산·오프로딩 적용 →':'Inference Lab에 연산·메모리 적용 →';
+}
+function render(){updateLabLink();const m=mprops(),c=cprops();$$('#mem-grid .mem-btn').forEach(b=>b.classList.toggle('selected',b.dataset.mem===state.memory));$('#mem-kind').textContent=m.kind;$('#memory-notes').textContent=m.note;$('#compute-note').textContent=c.note;$('#batch-out').textContent='B'+state.batch;$('#bw-eff-out').textContent=state.bwEff+'%';$('#compute-eff-out').textContent=state.computeEff+'%';
   const metrics=MODELS.map(x=>calc(x)),prefills=MODELS.map(x=>calcPrefill(x));
   $('#results').innerHTML=metrics.map((r,i)=>{const p=prefills[i];return `<button class="result ${state.selected===r.model.id?'active':''}" style="--c:${r.model.color}" data-model="${r.model.id}" aria-pressed="${state.selected===r.model.id}"><div class="result-name"><span class="dot"></span>${escapeHTML(r.model.name)}${r.model.id===DEFAULT.selected?'<span class="badge">Main model</span>':''}</div><div class="result-meta">${escapeHTML(r.model.desc)}</div><div class="result-pair"><div class="result-kpi"><label>PREFILL · INPUT</label><strong>${fmt(p.tps)}</strong><small>tok/s · B${state.batch} · ${state.promptTokens} tokens</small></div><div class="result-kpi"><label>DECODE · OUTPUT</label><strong>${fmt(r.tps)}</strong><small>tok/s · B${state.batch}</small></div></div><div class="result-foot"><span class="result-status ${!r.fits||!p.fits?'warn':'good'}">${!Number.isFinite(r.tps)?'컴퓨트 수치 필요':r.fits&&p.fits?'용량 충족':'용량 초과 · 가정치'}</span><span class="result-secondary">Prefill ${fmt(p.stepSec)}s · TPOT ${fmt(r.stepSec*1000)}ms</span></div></button>`}).join('');
   $$('#results .result').forEach(b=>b.addEventListener('click',()=>{state.selected=b.dataset.model;render()}));

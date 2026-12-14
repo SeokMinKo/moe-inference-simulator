@@ -3,7 +3,8 @@
 const Experiments = (() => {
   const lab = typeof module === 'undefined' ? Lab : require('./diagnosis.js');
   const bench = typeof module === 'undefined' ? Bench : require('./benchmarks.js');
-  const device = v => v.system === 'edge' ? 'UFS' : 'SSD';
+  const hw=typeof module==='undefined'?Hardware:require('./hardware.js');
+  const device=hw.device;
   function sharedSize(m) {
     const ratio=m.active/m.experts;
     const shared=(m.activeParamsB-m.totalParamsB*ratio)/(1-ratio);
@@ -124,7 +125,7 @@ const Experiments = (() => {
       const row=candidates.find(n=>run({[key]:n}).ok);
       floors.push({key,value:row??null,candidates});
     }
-    const drives=v.system==='edge'?['UFS 4.1','UFS 5.0']:['Client PCIe 4','Client PCIe 5','Enterprise PCIe 5'];
+    const drives=device(v)==='UFS'?['UFS 4.1','UFS 5.0']:['Client PCIe 4','Client PCIe 5','Enterprise PCIe 5'];
     const changes=[['현재 설정',{}],...(v.memory<=4092?[['DRAM +4 GB',{memory:v.memory+4}]]:[]),
       ...drives.map(name=>{
         const [ssdBW,lat,qd,readKB]=profile.drives[name];return [name,{ssdBW,lat,qd,readKB,randomBW:0,curve:''}];
@@ -198,6 +199,7 @@ const Experiments = (() => {
   // IFP keeps the full PLE in DRAM. Reserve old KV as capacity only, since
   // the separate teaching model evaluates the new prompt and its decode.
   function batch(v,r) {
+    v=hw.effective(v);
     const kvPerStep=r.kv/r.length;
     const buffersGB=v.workspace+kvPerStep*r.start;
     const kv=kvPerStep*(r.fresh+v.output-1);
@@ -214,6 +216,7 @@ const Experiments = (() => {
       predictorMs:v.model==='custom'?v.predictor*0.002/v.peak:0,output:v.output};
   }
   function serving(v,r) {
+    v=hw.effective(v);
     return {layers:r.m.layers,experts:r.m.experts,active:r.m.active,
       esize:r.bank*1000/(1.03*r.m.layers*r.m.experts),resident:r.trunk+r.table,
       host:v.memory,dramBW:v.bw,ssdBW:v.ssdBW,lat:v.lat,qd:v.qd,prompt:r.fresh,

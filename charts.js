@@ -59,10 +59,10 @@ const Plots = (() => {
         points.map((p, i) => ({
           x: x(p.oi),
           y: y(p.tops),
-          title: `${i ? 'Decode' : 'Prefill'} · ${label(p.oi)} op/B · ${label(p.tops)} TOPS`,
+          title: `${i ? 'Decode' : 'Prefill'} · ${label(p.oi)} op/B · ${label(p.tops)} ${Hardware.unit(v)}`,
         })),
       );
-    return plot('Roofline', 'TOPS', 'Operational intensity  ·  op/byte', body);
+    return plot('Roofline', Hardware.unit(v), 'Operational intensity  ·  op/byte', body);
   }
   function map(r, domain = [r]) {
     const pts = [r.prefill, r.decode].filter((p) => !p.absent);
