@@ -100,7 +100,7 @@ const MEM = {
     return Object.hasOwn(COMPUTE,system)?COMPUTE[system].defaultPrecision:COMPUTE.custom.defaultPrecision;
   }
   // Specify dense and sparse independently. No precision inherits a rate from another.
-  function add(id,name,group,source,sourceUrl,defaultPrecision,rates,note,memory,bw,bus,servingId,device,theoreticalBw=servingId?bw:undefined){
+  function add(id,name,group,source,sourceUrl,defaultPrecision,rates,note,memory,bw,bus,servingId,device,theoreticalBw=servingId?bw:undefined,arch=servingId?'unified':undefined){
     const platform=Boolean(servingId), estimated=group===phone;
     const confidence=estimated?'third-party':'official';
     const refs=evidence[id]||{};
@@ -122,7 +122,7 @@ const MEM = {
       capacity:memory,bw,theoreticalBw,device,source,sourceUrl,confidence,platform:id,...refs,
       note:device+' · '+bus+' · '+memory+' GB / '+formatBandwidth(bw,theoreticalBw)+(estimated?' · 제3자 추정치':'')};
     names[id]=name;
-    COMPUTE[id]={name,group,source,sourceUrl,defaultPrecision,precisions,ram,servingId,device,theoreticalBw,...refs,
+    COMPUTE[id]={name,group,source,sourceUrl,defaultPrecision,precisions,ram,servingId,arch,device,theoreticalBw,...refs,
       peak:rate(p),prec:p.label+' '+p.unit,note,confidence:p.confidence,
       memory:memory??MEM[ram]?.capacity,bw:bw??MEM[ram]?.bw};
     if(['halo','spark','edge','large'].includes(id))systems[id]={name,memory,bw,peak:rate(p)};
@@ -173,19 +173,19 @@ const MEM = {
     nvidia+'geforce/graphics-cards/50-series/rtx-5090/','fp16',
     {fp16:[209.5,419],fp8:[419,838],int8:[838,1676,'Tensor · INT32 누적'],int4:[1676,3352,'FP4 Tensor']},
     'Tensor · FP32 누적',32,1792,'GDDR7 512-bit','nvidia-rtx-5090-32',
-    "NVIDIA GeForce RTX 5090 (32 GB)");
+    "NVIDIA GeForce RTX 5090 (32 GB)",undefined,'discrete');
   add('rtxpro6000','NVIDIA RTX PRO 6000 Blackwell Workstation (96 GB)',workstation,'NVIDIA',
     nvidia+'products/workstations/professional-desktop-gpus/rtx-pro-6000/','int4',
     {fp16:[503.8,1007.6],fp8:[1007.6,2015.2],int8:[1007.6,2015.2],
       int4:[2015.2,4030.4,'600W Workstation Edition · FP4 Tensor · 제품 페이지 반올림 표기 4,000 TOPS sparse']},
     '600W Workstation Edition · Tensor · Appendix A, Table 4',96,1792,'GDDR7 ECC 512-bit','nvidia-rtx-pro-6000-96',
-    "NVIDIA RTX PRO 6000 Blackwell Workstation (600W · 96 GB)");
+    "NVIDIA RTX PRO 6000 Blackwell Workstation (600W · 96 GB)",undefined,'discrete');
   add('r9700','AMD Radeon AI PRO R9700 (32 GB)',workstation,'AMD',amd+'radeon-ai-pro/ai-9000-series/amd-radeon-ai-pro-r9700.html',
     'fp16',{fp16:[191,383],fp8:[383,766],int8:[383,766],int4:[766,1531]},'RDNA 4 Matrix',32,640,'GDDR6 256-bit','amd-radeon-ai-pro-r9700-32',
-    "AMD Radeon AI PRO R9700 (32 GB)");
+    "AMD Radeon AI PRO R9700 (32 GB)",undefined,'discrete');
   add('w7900','AMD Radeon PRO W7900 (48 GB)',workstation,'AMD',amd+'radeon-pro/w7900.html',
     'fp16',{fp16:[123],int8:[123],int4:[245]},'RDNA 3 Matrix',48,864,'GDDR6 ECC','amd-radeon-pro-w7900-48',
-    "AMD Radeon PRO W7900 (48 GB)");
+    "AMD Radeon PRO W7900 (48 GB)",undefined,'discrete');
   add('thor','NVIDIA Jetson AGX Thor (128 GB)',workstation,'NVIDIA',nvidia+'autonomous-machines/embedded-systems/jetson-thor/',
     'int4',{fp8:[517,1035],int8:[517,1035,'DS-11945-001 각주 5 · FP8 TFLOPS = INT8 TOPS'],int4:[1035,2070]},
     'Jetson T5000 · MAXN 130W',128,273,'LPDDR5X 256-bit','nvidia-jetson-agx-thor-128',

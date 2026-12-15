@@ -116,7 +116,7 @@ test('M12 sequential batches use the longest complete expert path',()=>{
     assert.ok(Math.abs(r.makespanMs-(2+90*1.08))<1e-8);
   } finally {s.traceForRequest=original;}
 });
-test('M16 stale sweep and partial OOM surface an export warning',()=>{
+function standaloneScenario(){
   const warn={};
   const logs=[];
   const context=vm.createContext({console:{error:(event,details)=>logs.push([event,details])},structuredClone,
@@ -124,6 +124,41 @@ test('M16 stale sweep and partial OOM surface an export warning',()=>{
   for(const file of ['core','config','memory','colibri','afm','serving','advisor','sweep','repro'])
     vm.runInContext(fs.readFileSync(path.join(__dirname,'..',file+'.js'),'utf8'),context);
   context.lastResult=s.simulateColibri(single);
+  return {context,warn,logs};
+}
+
+test('Regression: standalone artifact ignores evidence objects and calls canonical callbacks',()=>{
+  const {context}=standaloneScenario();
+  const result=context.lastResult;
+  let canonical;
+  const reference=context.createScenarioArtifact(single,result,null,value=>{canonical=value;});
+  assert.ok(canonical.serving);
+  const artifact=context.createScenarioArtifact(single,result,null,{source:'telemetry'});
+  assert.equal(artifact.runId,reference.runId);
+});
+
+test('Regression: baseline keeps previous selection and reports partial OOM and invalid results',()=>{
+  const {context,warn,logs}=standaloneScenario();
+  context.document.getElementById=id=>id==='warn'?warn:null;
+  context.selectBaseline();
+  const baseline=vm.runInContext('baselineScenario',context);
+  assert.ok(baseline.runId);
+  const valid=context.lastResult;
+  for(const [patch,reason] of [[{state:{oom:true}},/OOM/],[{c:{...single,output:-1}},/Invalid configuration/],[{error:'failed run'},/failed run/]]){
+    warn.hidden=true;
+    context.lastResult={...valid,...patch};
+    assert.doesNotThrow(()=>context.selectBaseline());
+    assert.equal(vm.runInContext('baselineScenario',context),baseline);
+    assert.equal(warn.hidden,false);
+    assert.match(warn.textContent,reason);
+    assert.equal(logs.at(-1)[0],'scenario.baseline.failed');
+    assert.match(logs.at(-1)[1].reason,reason);
+  }
+  assert.equal(logs.length,3);
+});
+
+test('M16 stale sweep and partial OOM surface an export warning',()=>{
+  const {context,warn,logs}=standaloneScenario();
   context.activeSweepExecution={status:'completed',baselineConfig:{...single,output:3},baselineMetrics:{},definition:{}};
   context.downloadScenario();
   assert.match(warn.textContent,/baseline/i);
@@ -146,4 +181,12 @@ test('RES2 a shared cache snapshot cannot be reclaimed more than once',()=>{
   const r=s.runSimulationConfig(c,{},requests);
   console.log('RES2',r.state.totalExpertReclaimedGB,c.dcache);
   assert.ok(r.state.totalExpertReclaimedGB>0 && r.state.totalExpertReclaimedGB<=c.dcache+1e-9);
+});
+
+test('Regression: standalone baseline logs OOM without a document',()=>{
+  const {context,logs}=standaloneScenario();
+  delete context.document;
+  context.lastResult.oom=true;
+  assert.doesNotThrow(()=>context.selectBaseline());
+  assert.match(logs[0][1].reason,/OOM/);
 });

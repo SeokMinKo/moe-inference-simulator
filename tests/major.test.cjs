@@ -120,3 +120,47 @@ test('RES3 overview distinguishes service time from exposed wait',()=>{
   assert.match(note,/전체 서비스 시간/);
   assert.match(note,/보조 지표/);
 });
+
+test('Regression: Serving placement follows hardware metadata for all platforms and new IDs',()=>{
+  const presets=vm.runInNewContext(read('serving/ui.js')+'\nGUIDED_HW_PRESETS');
+  const r=L.diagnose(v);
+  for(const system of Object.keys(require('./hardware-targets.cjs'))){
+    const c=H.COMPUTE[system],input=H.configure(v,{system,bwEff:100});
+    const handoff=X.serving(input,r),expected=presets[c.servingId].values;
+    assert.equal(handoff.servingId,c.servingId,system);
+    assert.equal(handoff.arch,expected.arch,system);
+    for(const field of ['host','dramBW','vram'])assert.equal(handoff[field],expected[field],system);
+  }
+  H.COMPUTE.futureGPU={...H.COMPUTE.rtx5090};
+  try {
+    const next=X.serving({...v,system:'futureGPU',memory:40},r);
+    assert.deepEqual([next.arch,next.vram,next.host,next.dramBW],['discrete',40,undefined,undefined]);
+  } finally {delete H.COMPUTE.futureGPU;}
+});
+
+test('Regression: README explains the three service times and auxiliary exposed wait',()=>{
+  const line=read('README.md').split('\n').find(row=>row.includes('통합 모델')&&row.includes('병목')&&row.includes('판정'));
+  assert.match(line,/연산·DRAM·저장장치의 전체 서비스 시간.*비교.*병목으로 판정/);
+  assert.match(line,/노출된 대기.*보조 지표/);
+  assert.doesNotMatch(line,/끝난 뒤 남은 대기를 사용/);
+});
+
+test('Regression: manual Expert preview handles blanks and recovers on input', () => {
+  const { document, Event } = require('linkedom').parseHTML('<div class="colibriOnly"><input id="attn"></div>');
+  const context = vm.createContext({});
+  vm.runInContext(read('serving/device-experience.js'), context);
+  context.document = document;
+  assert.ok(context.deviceInjectControls());
+  const input = document.getElementById('deviceManualExpertMB');
+  const summary = document.getElementById('deviceDerivedSummary');
+  for (const blank of ['', '   ']) {
+    input.value = blank;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    assert.doesNotMatch(summary.textContent, /NaN|Infinity/);
+    assert.match(summary.textContent, /입력/);
+    assert.ok(Number.isNaN(context.deviceNumber(input.id, 19)));
+    input.value = '12.5';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    assert.match(summary.textContent, /12\.500 MB/);
+  }
+});

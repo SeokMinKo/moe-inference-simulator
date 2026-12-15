@@ -89,7 +89,7 @@ function createScenarioArtifact(config, result, sweepExecution = null, onCanonic
   const canonicalResult = result?.serving ? result : runSimulationConfig(sweepClone(canonicalConfig));
   if (canonicalResult.oom || canonicalResult.state?.oom) throw new Error('OOM scenario results cannot be exported as completed-population artifacts.');
   if (canonicalResult.error) throw new Error(`Canonical scenario simulation failed: ${canonicalResult.error}`);
-  onCanonical?.(canonicalResult);
+  if (typeof onCanonical === 'function') onCanonical(canonicalResult);
   const requestShape = canonicalResult.serving
     ? canonicalResult.serving.requests.map(request => ({ id: request.id, arrivalMs: request.arrivalMs, output: request.output }))
     : defaultServingRequests(canonicalConfig);
@@ -463,9 +463,18 @@ function exportCurrentScenario() {
 }
 
 function selectBaseline() {
-  if (!lastResult || lastResult.error) return;
-  baselineScenario = createScenarioArtifact(lastResult.c, lastResult);
-  updateComparison(baselineScenario);
+  if (!lastResult) return;
+  try {
+    baselineScenario = createScenarioArtifact(lastResult.c, lastResult);
+    updateComparison(baselineScenario);
+  } catch (error) {
+    console.error('scenario.baseline.failed', { mode: lastResult.mode, reason: error.message });
+    const warning = globalThis.document?.getElementById('warn');
+    if (warning) {
+      warning.hidden = false;
+      warning.textContent = '기준 시나리오 선택 실패 · ' + error.message;
+    }
+  }
 }
 
 function snapshotScenarioUIState() {

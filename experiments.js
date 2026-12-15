@@ -232,10 +232,9 @@ const Experiments = (() => {
   }
   function serving(v,r) {
     v=hw.effective(v);
-    const discrete=['rtx5090','rtxpro6000','r9700','w7900'].includes(v.system);
-    const servingId=hw.COMPUTE[v.system]?.servingId;
+    const {arch,servingId}=hw.COMPUTE[v.system]||{};
     // A discrete device supplies no host specification. Keep the Serving host controls.
-    const placement=discrete?{arch:'discrete',vram:v.memory}:{arch:'unified',host:v.memory,dramBW:v.bw};
+    const placement=arch==='discrete'?{arch,vram:v.memory}:{arch:'unified',host:v.memory,dramBW:v.bw};
     return {...placement,...(servingId?{servingId}:{}),layers:r.m.layers,experts:r.m.experts,active:r.m.active,
       esize:r.bank*1000/(1.03*r.m.layers*r.m.experts),resident:r.trunk+r.table,
       ssdBW:Math.min(v.ssdBW,v.randomBW||v.ssdBW),lat:v.lat,qd:v.qd,prompt:r.fresh,

@@ -252,7 +252,9 @@ function deviceInjectControls() {
       ? deviceNumber('deviceExpertParamsM', 35) * deviceNumber('deviceWeightBits', 4) / 8 * deviceNumber('devicePacking', 1.08)
       : deviceNumber('deviceManualExpertMB', 19);
     const summary = document.getElementById('deviceDerivedSummary');
-    if (summary) summary.textContent = `유효 Expert 크기: ${expertMB.toFixed(3)} MB · 낮은 bit는 kernel 속도를 자동으로 높이지 않습니다.`;
+    if (summary) summary.textContent = !Number.isFinite(expertMB) || expertMB <= 0
+      ? '유효한 Expert 크기를 입력하세요.'
+      : `유효 Expert 크기: ${expertMB.toFixed(3)} MB · 낮은 bit는 kernel 속도를 자동으로 높이지 않습니다.`;
   };
   section.addEventListener('input', refresh);
   section.addEventListener('change', refresh);
