@@ -157,6 +157,18 @@ test('Regression: baseline keeps previous selection and reports partial OOM and 
   assert.equal(logs.length,3);
 });
 
+test('Regression: baseline on a bare worker error keeps the simulation error in the warning',()=>{
+  const {context,warn,logs}=standaloneScenario();
+  context.selectBaseline();
+  const baseline=vm.runInContext('baselineScenario',context);
+  context.lastResult={error:'worker crashed'};
+  assert.doesNotThrow(()=>context.selectBaseline());
+  assert.equal(vm.runInContext('baselineScenario',context),baseline);
+  assert.match(warn.textContent,/worker crashed/);
+  assert.doesNotMatch(warn.textContent,/JSON/);
+  assert.match(logs.at(-1)[1].reason,/worker crashed/);
+});
+
 test('M16 stale sweep and partial OOM surface an export warning',()=>{
   const {context,warn,logs}=standaloneScenario();
   context.activeSweepExecution={status:'completed',baselineConfig:{...single,output:3},baselineMetrics:{},definition:{}};
