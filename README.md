@@ -2,7 +2,7 @@
 
 모델과 시스템을 고르면 **Prefill과 Decode의 Roofline, 배포 적합성 지도, 메모리 배치, SSD 전송량**을 함께 계산합니다. 계산은 로컬 브라우저에서 실행됩니다. 이 앱은 추정과 민감도 분석용이며 모델 답변 품질이나 서비스 SLA를 예측하지 않습니다.
 
-[계산 및 재현성 변경 사항과 검증 범위](docs/unification/audit.md)
+[평가표 v1](docs/quality/rubric-v1.md) · [개선 전후 검증 결과와 재현 방법](docs/quality/evidence.md) · [이전 계산 정합성 검토](docs/unification/audit.md)
 
 ## 하드웨어 조합
 
@@ -28,7 +28,7 @@ python3 -m http.server 8000 --bind 127.0.0.1
 |Storage|공통 가중치·expert·PLE·KV 용량과 SSD 전송량, 대기 시간을 비교합니다. Colibri에는 새 입력이 있으면 시작 KV가 0인 요청도 전달할 수 있습니다. 출력은 최대 1,024토큰입니다.|
 |비교|기준 저장 또는 이름을 붙여 저장한 최대 50개 실험을 현재 설정과 비교하고 CSV로 내보냅니다.|
 |Sweep · 목표 탐색|단일 변수 비교 또는 요청당 Decode와 첫 토큰 시간에 맞춘 DRAM·저장장치·연산 후보 탐색을 실행합니다.|
-|Calibration|고정된 엔진 보간 실험의 예측 오차를 표시합니다. 새 E2E 실험 계획을 별도의 CSV로 받을 수 있습니다.|
+|Calibration|Gufo·llama.cpp의 물리 상한과 보간 오차를 비교합니다. 현재 설정의 E2E 실측 대조용 JSON과 별도 640회 계획 CSV를 제공합니다.|
 |[batch.html](batch.html) · [사용법](docs/BATCH.md)|기존 동기 배치, IFP 재선택, 자동 sweep. 기존 단일 HTML은 이 화면 전용입니다.|
 |[serving/](serving/README.md)|Colibri, AFM 3, BigMoEEdge의 이벤트 재생과 캐시 정책. Worker는 HTTP에서 실행하세요.|
 |[roofline-lab/](roofline-lab/README.md)|기본 모델 Qwen4-35B-A3B, DeepSeek V4.1 Flash, Qwen3.8 Flash Next의 하드웨어 비교, 단계별 sweep, SVG 내보내기.|
@@ -47,8 +47,21 @@ python3 -m http.server 8000 --bind 127.0.0.1
 
 - 통합 모델은 연산·DRAM·저장장치의 전체 서비스 시간을 비교해 시간 비중이 가장 큰 자원을 병목으로 판정합니다. 노출된 대기는 연산·DRAM과 겹치지 않고 남은 I/O 시간을 보여 주는 보조 지표입니다. Overview의 +10% 표는 한 자원만 바꿔 다시 계산합니다. 연속 배칭은 요청마다 첫 Decode와 Repick 경계의 Predictor와 Expert 교체를 반영합니다.
 - Storage에서 선택당 전송량, 1·10·100 ms 이동 구간의 최대 평균 GB/s와 발행 명령을 확인합니다. 서비스 중 균일 전송을 가정합니다. ITL은 첫 토큰 이후 간격입니다. 32회 합성 지연 반복의 95% 구간은 시드를 바꿔 계산한 P99 평균의 정규 근사입니다. 장치 P99나 실제 예측 오차를 보장하지 않습니다.
-- 저장장치 설정에서 fio의 고정 블록 크기 읽기 JSON 파일을 최대 128개 측정점까지 불러올 수 있습니다. 예를 들어 별도 측정한 read 또는 randread 결과에 `bs=128k`, `iodepth=16`, `numjobs=1`을 기록합니다. 기본 kb_base 1024를 사용하고 여러 작업은 group_reporting=1로 합칩니다. BS와 QD가 같은 중복점은 제거한 뒤 불러오세요.
-- Expert·PLE 전송마다 log₂(BS), log₂(QD) 평면의 최근접 측정 대역폭에 하드웨어 상한을 적용합니다. 지연을 중복 가산하지 않습니다. 시작 적재는 별도의 순차 대역폭 가정입니다. fio clat P95·P99·P99.9는 호스트 완료 지연입니다. NAND 내부 지연은 역산하지 않습니다. 장치 세대와 I/O 경로는 편집 가능한 예시이며 경로는 QD만 설정합니다.
+- 저장장치 설정에서 fio의 고정 블록 크기 읽기 JSON 파일을 최대 128개 측정점까지 불러올 수 있습니다. 예를 들어 별도 측정한 read 또는 randread 결과에 `bs=128k`, `iodepth=16`, `numjobs=1`을 기록합니다. 여러 작업은 group_reporting=1로 합칩니다. [fio 단위 규칙](https://fio.readthedocs.io/en/latest/fio_doc.html#units)에 따라 기본 kb_base=1024에서 4k는 4,096 B, 4KiB는 4,000 B입니다. kb_base=1000에서는 반대로 해석합니다. JSON 출력의 bw는 1,024 B/s 단위이며 bw_bytes가 있으면 우선합니다. BS와 QD가 같은 중복점은 제거한 뒤 불러오세요.
+- Expert·PLE 전송마다 log₂(BS), log₂(QD) 평면의 최근접 측정 대역폭에 하드웨어 상한을 적용합니다. BS 또는 QD가 근접점의 ¼~4배 범위를 벗어나면 설정 대역폭과 지연을 씁니다. 범위 안에서는 지연을 중복 가산하지 않습니다. 시작 적재는 별도의 순차 대역폭 가정입니다. Storage의 **fio 대역폭 적용 범위** 표에서 시작·Prefill·Decode 전송량 중 이 곡선을 사용한 비율을 확인할 수 있습니다. 전송량 자체는 모델 추정값입니다. fio clat P95·P99·P99.9는 호스트 완료 지연입니다. NAND 내부 지연은 역산하지 않습니다. 장치 세대와 I/O 경로는 편집 가능한 예시이며 경로는 QD만 설정합니다.
+
+### 긴 문맥의 연산량을 포함하는 방법
+
+Custom MoE에서 **Q 폭**에 층당 query head 수 × head 차원을, **Attention 층 수**에 full attention을 수행하는 층 수를 입력합니다. 예를 들어 32개 head와 128차원이라면 Q 폭은 4,096입니다. Q 폭 0은 기존 계산을 유지합니다. 공개 구조를 새로 불러오면 0으로 돌아갑니다. 이 입력은 KV 크기를 바꾸지 않습니다. KV는 별도로 입력해야 합니다.
+
+기존 문맥이 `p`토큰, 새 토큰이 `n`개이면 causal attention의 쌍 수는 `n × p + n × (n + 1) / 2`입니다. 각 쌍의 연산 수는 `4 × Q 폭 × Attention 층 수`입니다. QKᵀ와 AV의 곱셈과 덧셈을 세고, 가중치 투영은 기존 활성 파라미터 연산에 둡니다. 고정 배치는 요청 수를 곱하고 연속 배칭은 각 요청의 기존 문맥으로 계산합니다. Overview에서 추가 연산의 비중을 확인하세요. softmax, sparse attention, GDN의 추가 비용 및 실제 커널 효율은 별도입니다. 프리셋과 고급 앱에는 이 방식의 full attention을 자동 적용하지 않습니다.
+
+### 내 장비에서 측정한 값과 대조하기
+
+1. End-to-End에서 장비·모델·입출력·배치·캐시 조건을 맞춥니다. 출력은 최소 2토큰입니다. Calibration → **실측 양식 저장**을 누릅니다. 실험 JSON도 따로 저장하면 같은 설정을 복원할 수 있습니다.
+2. JSON의 `metadata`에 장비, 엔진과 버전, 백엔드, 모델 식별자와 양자화 정보를 기록합니다. `runs`에 실행별 양의 정수 `id`, 첫 토큰까지의 시간 `ttft_ms`, 첫 토큰 이후 시간 ÷ (출력 수 − 1)인 `tpot_ms`를 넣습니다. 시간은 ms이고 동기 배치에서는 동일한 길이 요청의 평균입니다. 같은 설정을 5회 이상 측정하는 것을 권장합니다. Cold 적재 포함 여부와 네트워크·대기 시간 제외 여부를 일치시키세요.
+3. 같은 빌드와 설정에서 **기록 불러오기**를 누릅니다. 지표마다 100 × (예측 − 실측) ÷ 실측을 구하고 그 절댓값의 평균(MAPE), 부호를 유지한 평균(편향), 최대 절대 오차를 표시합니다. 음수 편향은 시간을 짧게 추정한 경우입니다. 비교 결과도 JSON으로 받을 수 있습니다.
+4. 2 MB, 1,000회까지 허용합니다. 잘못된 표본이 있으면 파일 전체를 거부합니다. 측정 파일은 브라우저에서 처리하며 모델을 자동으로 보정하지 않습니다. 앱은 실제 장비가 기록과 일치하는지 독립적으로 확인할 수 없습니다. 양식에는 fio 측정점이 포함될 수 있으므로 외부 공유 전 내용을 확인하세요.
 
 ### 장문 LISO와 병목 분석
 
@@ -66,12 +79,15 @@ python3 -m http.server 8000 --bind 127.0.0.1
 
 - **Benchmark · PP / TG**는 깊이 8,192에서 독립적인 pp2048과 tg128로 시작합니다. **Engine fit**은 각 단계의 Gufo 또는 llama.cpp 공개 측정점 사이의 보간입니다. End-to-End, Workloads, Batch는 물리 모델을 사용합니다.
 - **Roofline bound**는 이상적인 연산·대역폭 한계입니다. **SSD estimate**는 균등 라우팅 가정에 노출된 I/O 대기 시간을 추가한 값입니다.
-- 95% 목표를 100 − MAPE ≥ 95로 해석했습니다. [공개 표](https://github.com/gufo-org/gufo/blob/main/docs/internal/models/qwen4-35b-a3b/BENCHMARKS.md)의 8,192 깊이 8개 관측값에서 MAPE는 1.77%였습니다. **같은 기기·같은 출처의 보간 검증**입니다. 다른 환경에서의 정확도는 검증 전입니다.
+- [12월 4~7일 원자료](https://github.com/gufo-org/gufo/blob/112e3e87e620f0131d31c6538cbf8b550e067e46/docs/internal/models/qwen4-35b-a3b/BENCHMARKS.md)의 깊이 8,192 관측 8점에서 물리 상한의 MAPE는 240.77%, 엔진별 보간은 1.77%입니다. 물리 상한은 이상적인 한계입니다. 두 수치로 E2E 예측 정확도를 판단할 수 없습니다.
+- [12월 24일 Gufo HTTP](https://github.com/gufo-org/gufo/blob/b2825c1c0bfa3d2424f0560aa952eeb1f6abb229/docs/internal/models/qwen4-35b-a3b/BENCHMARKS.md) 프로필은 별도 선택합니다. 캐시 깊이 4,096과 32,768에서 측정한 토큰당 시간을 선형 보간합니다. 사이의 세 깊이 12점에서 기존 Gufo 보간 MAPE는 13.48%, HTTP 전용 보간은 1.14%입니다. 같은 장비에서 빌드와 실행 방식이 함께 바뀌었습니다. 범위 밖에서는 물리 모델로 돌아갑니다.
 - 원본 두 앱의 고급 기능은 유지했습니다. 구형 IFP 학습용 quality 값은 통합 성능 진단이나 정확도 평가에 사용하지 않습니다.
 
 [알고리즘·ERRC·출처](docs/unification/review.md) · [검증 기록](docs/unification/evidence.md) · [요구사항](docs/unification/spec.md)
 
 ## 개발 및 배포 검증
+
+깨끗한 작업 트리에서 `npm run quality`로 고정 평가를 실행합니다. Node.js 22 이상, npm, Python 3, Chromium이 필요합니다. Playwright 브라우저가 없으면 `CHROME`에 호환되는 Chromium 실행 경로를 지정하세요. 명령은 `npm ci`로 개발 의존성을 다시 설치하고 기존 빌드·시험·감사와 추가 평가를 실행합니다. 자동 검증할 수 없는 외부 장비 항목은 별도 심사로 남습니다.
 
 통합 화면의 원본은 저장소 루트에 있습니다. 블록도는 `silicon.js`와 `silicon.css`, 단계별 전송량 계산은 `diagnosis.js`에 있습니다. Sites용 정적 파일도 `npm run stage`로 만든 `_site/`를 사용합니다. GitHub에 커밋하면 Sites가 자동으로 갱신되지는 않습니다.
 
