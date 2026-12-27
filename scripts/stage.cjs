@@ -13,6 +13,8 @@ for (const name of [
   'silicon.css',
   'silicon.js',
   'dashboard.css',
+  'workspace.css',
+  'workspace.js',
   'dashboard.js',
   'experiments.js',
   'measurements.js',

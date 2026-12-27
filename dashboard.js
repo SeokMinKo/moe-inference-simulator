@@ -50,7 +50,8 @@
       }
       html+='<option value="'+presetHtml(k)+'" '+(k===String(value)?'selected':'')+'>'+presetHtml(label)+'</option>';
     }
-    return `<select id="${id}" aria-label="${id==='pressure'?'Memory pressure basis':id}">${html}${group?'</optgroup>':''}</select>`;
+    const label={pressure:'Memory pressure basis',scaleMetric:'배치 그래프 지표'}[id];
+    return `<select id="${id}"${label?' aria-label="'+label+'"':''}>${html}${group?'</optgroup>':''}</select>`;
   }
   const groups = [
     [
@@ -114,7 +115,7 @@
   by('precision').parentElement.after(by('compute-info').content.cloneNode(true));
   by('offload').parentElement.insertAdjacentHTML('afterend',
     '<details class="wide hw-info"><summary id="hw-note"></summary><p class="helper" id="hw-details"></p><button type="button" id="edit-hardware">Hardware 수치 조정</button></details>');
-  by('edit-hardware').onclick=()=>by('memory').focus();
+  by('edit-hardware').onclick=()=>Workspace.jump('memory');
   by('computeEff').parentElement.insertAdjacentHTML('afterend',
     '<div class="wide hw-actions"><button type="button" id="roof-eff">Roofline · 70 / 35%</button><button type="button" id="full-eff">모두 100%</button></div>');
   for(const [id,bw,peak] of [['roof-eff',70,35],['full-eff',100,100]]){
@@ -185,8 +186,8 @@
           : p.ioGB > 0
             ? 'SSD estimate'
             : 'Roofline bound';
-  const metric = (title, value, unit, desc) =>
-    `<div class="metric"><h3>${title}</h3><div class="value">${value}<small>${unit}</small></div><small>${desc}</small></div>`;
+  const metric = (title, value, unit, desc, change='') =>
+    `<div class="metric"><h3>${title}</h3><div class="value">${value}<small>${unit}</small></div><small>${desc}</small>${change}</div>`;
   const panel = (title, side, body) =>
     `<section class="panel"><div class="row"><h2>${title}</h2>${side}</div>${body}</section>`;
   const table = (labels, rows) =>
@@ -217,6 +218,10 @@
       </section>`;
   }
 
+  function mapDescription(p) {
+    if(p.absent || !Number.isFinite(p.fit) || !Number.isFinite(p.pressure)) return status(p);
+    return p.region+' · 연산 적합도 '+sig(p.fit)+' · 메모리 압력 '+sig(p.pressure)+'×';
+  }
   function workloads(v) {
     const longer = group === 'liso';
     const keys = longer ? ['LISO', 'LISO 8K', 'LISO 128K', 'LISO 256K'] : ['SISO', 'SILO', 'LISO', 'LILO'];
@@ -234,13 +239,13 @@
     const valid = grid.filter((row) => row.r).map((row) => row.r);
     const cards = grid
       .map(({ key, prompt, output, r, error, current }) => {
-        const meta = current ? '<small>현재 조건</small>' : `<button data-profile="${key}" aria-pressed="${Lab.profileFor(v) === key}">${longer ? '적용' : key}</button>`;
+        const meta = current ? '<small>현재 조건</small>' : `<button data-profile="${key}" aria-label="${key} 적용" aria-pressed="${Lab.profileFor(v) === key}">${longer ? '적용' : key}</button>`;
         if (!r) return panel(key, meta, info(error));
         return panel(
           `${key} · ${num(prompt)} → ${num(output)}`,
           meta,
           Plots.map(r, valid) +
-            `<div class="legend"><span>${dot('prefill')}Prefill · ${r.prefill.region}</span><span>${dot('decode')}Decode · ${r.decode.region}</span></div>`,
+            `<div class="legend"><span>${dot('prefill')}Prefill · ${mapDescription(r.prefill)}</span><span>${dot('decode')}Decode · ${mapDescription(r.decode)}</span></div>`,
         );
       })
       .join('');
@@ -385,7 +390,7 @@
               .map((x) =>
                 tr(
                   [
-                    `<button class="item" data-batch="${x.batch}">${x.batch}</button>`,
+                    `<button class="item" data-batch="${x.batch}" aria-label="Batch ${x.batch} 적용">${x.batch}</button>`,
                     v.mode === 'e2e' && v.output === 1 ? '—' : x.union,
                     num(x.total),
                     num(x.tpot),
@@ -430,9 +435,9 @@
       ${panel(
         'Roofline',
         `<small>Ridge · ${num((eff.peak * 1000) / eff.bw, 1)} op/B</small>`,
-        Plots.roof(eff, r) + legend((a) => (a.tps ? sig(a.tops) + ' '+Hardware.unit(v) : 'Unavailable')),
+        Plots.roof(eff, r) + legend((a) => (a.tps ? sig(a.tops) + ' '+Hardware.unit(v)+' · '+sig(a.oi)+' op/B' : status(a))),
       )}
-      ${panel('Compatibility map', select('pressure', v.pressure), Plots.map(r) + legend((a) => a.region))}
+      ${panel('Compatibility map', select('pressure', v.pressure), Plots.map(r) + legend(mapDescription))}
     </div>`;
     const compare = panel(
       'Model comparison',
@@ -756,6 +761,7 @@
     }
     if(stressWorker){stressWorker.terminate();stressWorker=null;}
     visibility();
+    Workspace.identify(view,by('mode').value);
     const v = { ...defaults, pressure };
     for (const key of Object.keys(defaults)) {
       if (key === 'pressure') continue;
@@ -792,14 +798,12 @@
       if (invalid.length) {
         const recover=document.createElement('button');
         recover.textContent='입력란으로 이동';
-        recover.onclick=()=>{
-          if(matchMedia('(max-width:849px)').matches) drawer(true);
-          invalid[0].focus();
-        };
+        recover.onclick=()=>Workspace.jump(invalid[0].id,recover);
         main.appendChild(recover);
       }
       by('share').disabled = by('save-case').disabled = by('pin').disabled = true;
-      by('readout').innerHTML='';by('readout').classList.remove('compact');by('readout').removeAttribute('data-sticky');
+      by('readout').innerHTML='';
+      Workspace.feedback('',false);
       document.querySelectorAll('.labs a').forEach(a=>a.removeAttribute('href'));
       return;
     }
@@ -825,6 +829,8 @@
     by('count').textContent = saved.length || '';
     by('system').selectedOptions[0].textContent=COMPUTE[v.system]||v.ram!=='auto'?options.system[v.system]:Lab.systemName(v);
     for(const opt of by('system').options)if(opt.value!==v.system)opt.textContent=options.system[opt.value];
+    for (const el of form.querySelectorAll('.wide select'))
+      el.title=el.selectedOptions[0]?.textContent || '';
     const fit = [r.prefill,r.decode].filter(p=>p.calibrated).length;
     const badge = fit===2?'엔진 보간':fit?'일부 엔진 보간':'분석 추정 · 미검증';
     const title = view === 'bench' ? 'Calibration report' : escape(X.title(v));
@@ -832,13 +838,14 @@
       view === 'bench'
         ? 'Qwen4 · December 2026 · Public benchmarks'
         : `${presetHtml(Lab.systemName(v))}　/　${v.bits}-bit　/　Batch ${v.batch}　/　${Lab.profileFor(v)} · ${num(v.prompt)} → ${num(v.output)}`;
-    by('heading').innerHTML = `<div><h1>${title}</h1><div class="sub">${sub}</div></div>
-      <span class="badge ${view !== 'bench' && fit !== 2 ? 'warn' : ''}">●　${view === 'bench' ? 'Single device' : badge}</span>`;
-    document
-      .querySelectorAll('[data-view]')
-      .forEach((b) => b.setAttribute('aria-current', String(b.dataset.view === view)));
+    by('heading').innerHTML = `<div class="model-name"><h1>${title}</h1>
+      <span class="badge ${view !== 'bench' && fit !== 2 ? 'warn' : ''}">${view === 'bench' ? '단일 장비' : badge}</span></div>
+      <div class="sub">${sub}</div>
+      <button id="show-guide" aria-haspopup="dialog"><span aria-hidden="true">?</span>지표 설명</button>`;
     by('readout').innerHTML = view==='bench'?'':readout(v,r);
-    by('readout').dataset.sticky='요청당 '+(r.decode.tps?num(r.decode.tps/v.batch):'—')+' tok/s · TTFT '+secs(r.ttft)+' · E2E '+secs(r.elapsed);
+    const speed=r.decode.tps?num(r.decode.tps/v.batch)+' tok/s':status(r.decode);
+    const detail=r.connected?'TTFT '+secs(r.ttft):'KV '+num(v.depth);
+    Workspace.feedback('요청당 '+speed+' · '+detail,view!=='bench');
     main.innerHTML =
       view==='compare' ? comparison(v) : view==='design' ? design(v) :
       view === 'workloads'
@@ -897,25 +904,56 @@
   function readout(v,r) {
     const d=r.decode, p=r.prefill, fixed=r.connected;
     const aggregate=d.tps?num(d.tps):'—';
+    const ref=saved[baseline];
+    const same=ref && v.mode===ref.v.mode;
+    const base=same?X.point(ref.v):null;
+    function kpi(label,value,unit,note,key,current,lower=false){
+      const before=base?.[key];
+      let change='';
+      if(before>0 && Number.isFinite(current) && current>0){
+        const delta=100*(current/before-1);
+        const sign=delta>0?'+':'';
+        const trend=Math.abs(delta)<0.05?'':(delta<0)===lower?'gain':'loss';
+        change=`<span class="delta ${trend}">${trend?sign+num(delta,1)+'%':'변화 없음'}</span>`;
+      }
+      return metric(label,value,unit,note,change);
+    }
     const focus=Lab.flow(v,r,d.absent?'prefill':'decode');
     const bottleneck=focus?storageLabel(v,focus.dominant)+' '+pct(focus[focus.dominant].share):'실행 불가';
     const badge=d.calibrated || p.calibrated ?
       `보간 범위 · ${Bench.engines[v.engine]} · Strix Halo · Q${v.bits} · KV depth ${num(v.depth)} · 단일 요청` :
       '현재 조건의 실측 오차 미검증';
-    return `<section class="headline">
+    const field=focus && {compute:'peak',dram:'bw',ssd:'ssdBW'}[focus.dominant];
+    const adjust=field==='peak'?'연산 조정':'대역폭 조정';
+    const step=d.absent?'Prefill':'Decode';
+    return `<section class="headline" aria-label="주요 결과">
       <div class="kpis">
-        ${metric('요청당 Decode',d.tps?num(d.tps/v.batch):'—','tok/s',d.tps?num(d.seconds*1000,2)+' ms / tok':status(d))}
-        ${metric('전체 Decode',aggregate,'tok/s','Batch '+v.batch+' · '+phaseType(d,v))}
-        ${fixed?metric('첫 토큰 · TTFT',secs(r.ttft),'','적재 + Prefill'):metric('KV depth',num(v.depth),'','독립 PP / TG')}
-        ${fixed?metric('전체 시간 · E2E',secs(r.elapsed),'',num(r.endTPS)+' tok/s · 전체'):metric('원시 Decode',num(d.raw),'tok/s','보간 전 전체')}
-        ${metric('전체 Prefill',num(p.tps,1),'tok/s',phaseType(p,v))}
-        ${metric('전체 상주 요구량',num(r.total,1),'GB',`장착 ${num(v.memory)} GB · ${pct(r.total/v.memory)}`)}
+        ${kpi('요청당 Decode',d.tps?num(d.tps/v.batch):'—','tok/s',d.tps?num(d.seconds*1000,2)+' ms / tok':status(d),'per',d.tps/v.batch)}
+        ${kpi('전체 Decode',aggregate,'tok/s','Batch '+v.batch+' · '+phaseType(d,v),'all',d.tps)}
+        ${fixed?kpi('첫 토큰 · TTFT',secs(r.ttft),'','적재 + Prefill','ttft',r.ttft,true):metric('KV depth',num(v.depth),'','독립 PP / TG')}
+        ${fixed?kpi('전체 시간 · E2E',secs(r.elapsed),'',num(r.endTPS)+' tok/s · 전체','elapsed',r.elapsed,true):metric('원시 Decode',num(d.raw),'tok/s','보간 전 전체')}
+        ${kpi('전체 Prefill',num(p.tps,1),'tok/s',phaseType(p,v),'pre',p.tps)}
+        ${kpi('전체 상주 요구량',num(r.total,1),'GB',`장착 ${num(v.memory)} GB · ${pct(r.total/v.memory)}`,'total',r.total,true)}
       </div>
-      <div class="basis"><b>${d.absent?'Prefill':'Decode'} 시간 비중 · ${bottleneck}</b>
-      <span>${v.model==='glm'?'GLM-5 구조 대입 · ':''}${badge}</span>
-      ${r.feasible?`<button data-view="storage">${r.total>v.memory?'오프로딩 '+num(r.total-v.memory,2)+' GB':'모두 상주'}</button>`:''}</div>
+      <div class="basis">
+        <div class="bound"><b>${step} 시간 비중 · ${bottleneck}</b>
+          ${field?`<i aria-hidden="true"><i style="width:${pct(Math.min(1,focus[focus.dominant].share))}"></i></i>`:''}
+        </div>
+        ${field?`<button data-jump="${field}">${adjust} <span aria-hidden="true">↗</span></button>`:''}
+        <span>${v.model==='glm'?'GLM-5 구조 대입 · ':''}${badge}</span>
+        ${r.feasible?`<button data-view="storage">${r.total>v.memory?'오프로딩 '+num(r.total-v.memory,2)+' GB':'모두 상주'} <span aria-hidden="true">→</span></button>`:''}
+      </div>
+      ${ref?`<div class="reference"><span><b>${same?'기준 대비':'모드가 다른 실험 · 변화율 생략'}</b> · ${escape(ref.name)}</span>
+        <button id="restore-base">기준 복원</button></div>`:''}
     </section>`;
   }
+  by('readout').onclick=e=>{
+    if(!e.target.closest('#restore-base') || !saved[baseline])return;
+    const item=saved[baseline];
+    remember();eventsOn=!!item.trace;
+    restore(item.v,view);
+    by('readout').focus({preventScroll:true});
+  };
   function capacityHint(v,r){
     if(r.feasible)return '';
     const enough=Math.ceil(r.minimum);
@@ -1102,7 +1140,8 @@
     }
     if(Number.isInteger(data.baseline)&&saved[data.baseline])baseline=data.baseline;
   }catch{}
-  const suggestName=v=>[X.title(v),...(COMPUTE[v.system]||v.ram!=='auto'?[Lab.systemName(v)]:[v.memory+'GB']),X.device(v)+' '+v.ssdBW,'B'+v.batch,...(v.model==='custom'?['R'+v.repick]:[])].join(' · ');
+  const suggestName=v=>[X.title(v),v.system.toUpperCase(),v.memory+'GB','B'+v.batch,
+    v.prompt+'→'+v.output,...(v.model==='custom'?['R'+v.repick]:[])].join(' · ').slice(0,64);
   function saveCase(v,name,pin=false){
     if(saved.length>=50){notify('최대 50개까지 저장할 수 있습니다. 비교 탭에서 정리하세요.');return;}
     saved.push({name,v:{...v},trace:eventsOn,snapshot:metricSnapshot(v),recipe:view==='design'||cachedPlan?.rows.some(p=>p.v===v||JSON.stringify(p.v)===JSON.stringify(v))?recipe():undefined});
@@ -1110,6 +1149,8 @@
     if(persist())notify((pin?'기준 실험':'실험')+'을 저장했습니다.');
     by('count').textContent=saved.length;
     if(view==='compare')render();
+    else if(view!=='bench' && by('error').hidden)
+      by('readout').innerHTML=readout(last,Bench.predict(last));
   }
   by('pin').onclick=()=>saveCase(last,suggestName(last),true);
   by('save-case').onclick=()=>{
@@ -1134,20 +1175,20 @@
     const changes=(p)=>Object.keys(defaults).filter(k=>k!=='pressure'&&p.v[k]!==ref.v[k])
         .map(k=>k==='curve'?'fio 데이터 변경':`${k} ${escape(ref.v[k])} → ${escape(p.v[k])}`).join(' · ');
     const chart=rows.map((p,i)=>{
-      const delta=p.per&&ref.per?(p.per/ref.per-1)*100:null;
-      const label=delta===null?'—':(delta>0?'+':'')+num(delta,1)+'%';
-      return `<div class="case-row ${i===baseline?'base':''}"><div><b>${escape(p.name)}</b><small>${escape(p.model)} · ${escape(Lab.systemName(p.v))} · B${p.v.batch} · ${p.v.ssdBW} GB/s</small></div>
+      const delta=p.v.mode===ref.v.mode&&p.per&&ref.per?(p.per/ref.per-1)*100:null;
+      const label=p.v.mode!==ref.v.mode?'모드 다름':delta===null?'—':(delta>0?'+':'')+num(delta,1)+'%';
+      return `<div class="case-row ${i===baseline?'base':''}"><div><b>${escape(p.name)}</b><small>${escape(p.model)} · ${escape(Lab.systemName(p.v))} · ${p.v.mode==='e2e'?'E2E':'Benchmark'} · B${p.v.batch} · ${p.v.ssdBW} GB/s</small></div>
         <span class="comparison-bar"><i style="width:${100*(p.per||0)/max}%"></i></span>
         <strong>${num(p.per)}</strong><span>${i===baseline?'기준':label}</span>
-        <div class="tools">${saved[i]?`<button data-load="${i}">복원</button><button data-base="${i}" ${i===baseline?'disabled':''}>기준</button><button data-remove="${i}">삭제</button>`:'<button id="save-current">저장</button>'}</div>
+        <div class="tools">${saved[i]?`<button data-load="${i}" aria-label="${escape(p.name)} 복원">복원</button><button data-base="${i}" aria-label="${escape(p.name)} 기준 지정" ${i===baseline?'disabled':''}>기준</button><button data-remove="${i}" aria-label="${escape(p.name)} 삭제">삭제</button>`:'<button id="save-current">저장</button>'}</div>
         ${saved[i]?.snapshot?'<small class="changes">저장 당시 '+escape(String(saved[i].snapshot.version))+' · '+num(saved[i].snapshot.per)+' tok/s · TTFT '+num(saved[i].snapshot.ttft,3)+' s · P99 '+num(saved[i].snapshot.p99,3)+' ms</small>':''}
         ${changes(p)?`<small class="changes">${changes(p)}</small>`:''}</div>`;
     }).join('');
     const stats='<div class="metrics-pick">'+Object.entries(indicators).map(([key,[label]])=>
       '<label><input type="checkbox" data-column="'+key+'" '+(selected.has(key)?'checked':'')+'>'+label+'</label>').join('')+
       '</div><div id="stats-table">'+columns(rows)+'</div>'+info('지연은 분석 ITL, 대역폭은 Decode 구간 추정입니다. 에너지는 사용자가 지정한 평균 소비전력 × 전체 시간입니다. 미입력 시 표시하지 않습니다.');
-    return '<div class="cases">'+summaryTools()+info('JSON과 비교 링크는 표에 있는 실험 이름·조건·요약을 포함합니다. 상단 Copy link는 활성 실험을 공유합니다.')+panel('실험 비교 · 요청당 Decode','<button id="export-cases">CSV 내보내기</button>',
-      info(saved.length?'단위는 tok/s입니다. 기준과 달라진 입력값을 표시합니다. 이 브라우저에 저장된 실험은 현재 계산식으로 다시 평가합니다.':'상단의 기준 저장을 누른 뒤 왼쪽 설정을 바꾸면 여기에서 변화를 비교할 수 있습니다.')+chart)+
+    return '<div class="cases">'+summaryTools()+info('JSON과 비교 링크는 표에 있는 실험 이름·조건·요약을 포함합니다. 상단 링크 복사는 활성 실험을 공유합니다.')+panel('실험 비교 · 요청당 Decode','<button id="export-cases">CSV 내보내기</button>',
+      info(saved.length?'단위는 tok/s입니다. 기준과 달라진 입력값을 표시합니다. 이 브라우저에 저장된 실험은 현재 계산식으로 다시 평가합니다.':'상단의 기준 저장을 누른 뒤 설정을 바꾸면 여기에서 변화를 비교할 수 있습니다.')+chart)+
       panel('조건별 지표','<small>시간 단위 · s</small>',stats+info('Benchmark는 각 단계를 독립적으로 계산합니다. End-to-End와 혼합 시 계산 근거를 확인하세요.'))+'</div>';
   }
 
@@ -1427,9 +1468,11 @@
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     }
     if (b.dataset.view) {
-      window.scrollTo(0,0);
+      if(view!==b.dataset.view && location.protocol.startsWith('http'))
+        history.pushState(null,'',location.href);
       view = b.dataset.view;
       render();
+      Workspace.showView(view);
     }
     if(b.dataset.profile || b.dataset.batch || b.dataset.model) remember();
     if (b.dataset.profile) {
@@ -1437,6 +1480,8 @@
       [by('prompt').value, by('output').value] = Lab.profiles[b.dataset.profile];
       view = 'overview';
       render();
+      window.scrollTo(0,0);
+      by('readout').focus({preventScroll:true});
     }
     if (b.dataset.batch) {
       by('batch').value = b.dataset.batch;
@@ -1460,6 +1505,7 @@
     view='overview';
     fill(home);
     render();
+    window.scrollTo(0,0);
   };
   by('share').onclick = async () => {
     try {
@@ -1468,7 +1514,7 @@
       const button = by('share'),
         html = button.innerHTML;
       button.disabled = true;
-      button.textContent = 'Copied';
+      button.textContent = '복사됨';
       setTimeout(() => {
         button.innerHTML = html;
         button.disabled = !by('error').hidden;
@@ -1477,21 +1523,12 @@
       window.prompt('공유 링크', location.href);
     }
   };
-  function drawer(open) {
-    by('sidebar').classList.toggle('open', open);
-    by('backdrop').hidden = !open;
-    by('settings').setAttribute('aria-expanded',String(open));
-    by('skip-settings').inert=open;
-    document.querySelector('.workspace').inert = open;
-    by(open ? 'close' : 'settings').focus();
-  }
-  by('settings').onclick = () => drawer(true);
-  by('close').onclick = by('backdrop').onclick = () => drawer(false);
-  document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && !by('backdrop').hidden) drawer(false);
+  window.addEventListener?.('popstate',()=>{
+    const next=new URLSearchParams(location.search).get('view');
+    view=['overview','workloads','scaling','storage','compare','design','bench'].includes(next)?next:'overview';
+    render();
+    Workspace.showView(view);
   });
-  matchMedia('(min-width:850px)').onchange = () => drawer(false);
-  new IntersectionObserver(([entry])=>by('readout').classList.toggle('compact',entry.boundingClientRect.bottom<0)).observe(by('readout'));
   Board.onLayout(render);
   if(location.hash.startsWith('#experiment=')){
     try{fileSet(JSON.parse(decodeURIComponent(location.hash.slice(12))));return;}

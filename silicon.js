@@ -267,6 +267,10 @@ function bind(){
   expand.title=expanded?'원래 크기':'전체 화면';
   expand.querySelector('path').setAttribute('d',expanded?'M3 9h6V3m6 0v6h6M3 15h6v6m6 0v-6h6':'M3 9V3h6m6 0h6v6M3 15v6h6m6 0h6v-6');
   if(expanded)board.scrollTop=0;
+  else {
+    expand.focus({preventScroll:true});
+    expand.scrollIntoView({block:'center'});
+  }
  };
  expand.onclick=toggle;
 }
@@ -276,7 +280,7 @@ function onLayout(render){
   if(!expanded)return;
   if(e.key==='Escape')document.getElementById('expand-board')?.click();
   if(e.key==='Tab'){
-    const focusable=[...document.querySelectorAll('#system-flow button:not([disabled]),#system-flow summary,#system-flow a')].filter(a=>a.getClientRects().length);
+    const focusable=[...document.querySelectorAll('#system-flow button:not([disabled]),#system-flow summary,#system-flow a,#system-flow [tabindex="0"]')].filter(a=>a.getClientRects().length);
     const a=focusable[0],b=focusable.at(-1);
     if(e.shiftKey&&document.activeElement===a){e.preventDefault();b.focus()}
     else if(!e.shiftKey&&document.activeElement===b){e.preventDefault();a.focus()}
