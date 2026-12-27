@@ -23,7 +23,7 @@ const Plots = (() => {
       .map(({ x, y, title }, i) => {
         const color = i ? '#5adbc0' : '#a5a4ff';
         const cy = near ? y + (i ? 10 : -10) : y;
-        return `<g class="mark" tabindex="0" aria-label="${title}"><title>${title}</title>
+        return `<g class="mark" role="img" tabindex="0" aria-label="${title}"><title>${title}</title>
         ${near ? line(x, y, x, cy, color) : ''}<circle cx="${x}" cy="${cy}" r="12" fill="${color}" opacity=".17"/>
         <circle cx="${x}" cy="${cy}" r="6" fill="${color}" stroke="#15151b" stroke-width="2"/></g>`;
       })

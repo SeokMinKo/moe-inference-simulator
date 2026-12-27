@@ -10,16 +10,28 @@
     <link rel="icon" href="mark.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="dashboard.css" />
     <link rel="stylesheet" href="silicon.css" />
+    <link rel="stylesheet" href="workspace.css" />
   </head>
   <body>
-    <aside id="sidebar">
-      <div class="brand">
+    <a id="skip-settings" href="#results">설정을 건너뛰고 분석 결과로 이동</a>
+    <aside id="sidebar" aria-label="시뮬레이션 설정">
+      <div class="settings-head">
+        <div class="brand">
         <svg viewBox="0 0 32 32" width="26" aria-hidden="true">
           <path fill="#babaff" d="m16 1 16 8-16 8L0 9z" />
           <path fill="#8c8aff" d="m0 13 16 8 16-8v5l-16 8-16-8z" />
           <path fill="#6561e0" d="m0 21 16 8 16-8v4l-16 8-16-8z" /></svg
         >Inference Lab<button id="close" aria-label="설정 닫기">✕</button>
       </div>
+        <div class="jump-list" role="group" aria-label="설정 바로가기">
+          <button data-jump="model">모델</button>
+          <button data-jump="profile">입출력</button>
+          <button data-jump="memory">메모리</button>
+          <button data-jump="ssdBW">I/O</button>
+        </div>
+        <p role="alert" id="error" hidden></p>
+      </div>
+      <div class="setting-fields">
       <form id="controls"></form>
       <template id="compute-info">
         <div class="wide hw-evidence" role="status" aria-live="polite">
@@ -27,7 +39,6 @@
           <a id="hw-source" target="_blank" rel="noopener noreferrer"></a><span id="hw-evidence-links"></span>
         </div>
       </template>
-      <p role="alert" id="error" hidden></p>
       <div class="labs">
         <h3>Advanced labs</h3>
         <a href="batch.html">Batch &amp; IFP</a>
@@ -35,40 +46,58 @@
         <small id="compat"></small>
         <a href="roofline-lab/index.html">Roofline Lab</a>
       </div>
+      </div>
+      <button id="drawer-result"><span id="drawer-summary"></span><strong>결과 보기 →</strong></button>
     </aside>
     <div id="backdrop" hidden></div>
     <div class="workspace">
       <header>
-        <button id="settings" aria-label="설정 열기">☰ 설정</button>
-        <span class="crumb">Simulators <span> / </span></span><strong>MoE Inference</strong>
-        <button id="undo" disabled>Undo</button>
-        <button id="reset">Reset</button>
-        <button id="pin">기준 저장</button>
-        <button id="save-case">저장</button>
-        <button id="share">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <path
-              d="M10 13a5 5 0 0 0 7 0l4-4a5 5 0 0 0-7-7l-2 2M14 11a5 5 0 0 0-7 0l-4 4a5 5 0 0 0 7 7l2-2"
-            />
-          </svg>
-          Copy link
-        </button>
+        <button id="settings" aria-label="설정 열기" aria-expanded="false" aria-controls="sidebar"><svg aria-hidden="true" class="ui-icon" viewBox="0 0 24 24"><path d="M3 7h4m4 0h10M3 17h10m4 0h4M7 4v6h4V4zM13 14v6h4v-6z"/></svg>설정</button>
+        <strong>MoE Inference</strong><span id="current-mode"></span>
+        <button id="undo" aria-label="실행 취소" title="실행 취소" disabled><svg aria-hidden="true" class="ui-icon" viewBox="0 0 24 24"><path d="M9 5 3 11l6 6M4 11h10a6 6 0 0 1 6 6v2"/></svg><span>실행 취소</span></button>
+        <button id="reset" aria-label="초기화" title="초기화"><svg aria-hidden="true" class="ui-icon" viewBox="0 0 24 24"><path d="M3 5v6h6M4 10a8.5 8.5 0 1 1 1 7"/></svg><span>초기화</span></button>
+        <button id="pin" title="현재 조건을 비교 기준으로 저장"><svg aria-hidden="true" class="ui-icon" viewBox="0 0 24 24"><path d="M7 3h10l-2 3v5l4 4H5l4-4V6zM12 15v6"/></svg>기준 저장</button>
+        <button id="save-case" title="이름을 붙여 이 브라우저에 저장"><svg aria-hidden="true" class="ui-icon" viewBox="0 0 24 24"><path d="M6 3h12v18l-6-4-6 4z"/></svg>저장</button>
+        <button id="share" aria-label="현재 설정 링크 복사" title="현재 설정 링크 복사"><svg aria-hidden="true" class="ui-icon" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7 0l4-4a5 5 0 0 0-7-7l-2 2M14 11a5 5 0 0 0-7 0l-4 4a5 5 0 0 0 7 7l2-2"/></svg><span>링크 복사</span></button>
       </header>
       <div class="content">
         <div id="heading"></div>
-        <nav aria-label="분석 화면">
-          <button data-view="overview">Overview</button>
-          <button data-view="workloads">Workloads</button>
-          <button data-view="scaling">Batch</button>
-          <button data-view="storage">Storage</button>
-          <button data-view="compare">비교 <span id="count"></span></button>
-          <button data-view="design">Sweep · 목표 탐색</button>
-          <button data-view="bench">Calibration</button>
-        </nav>
+        <div class="viewbar">
+          <nav aria-label="분석 화면">
+            <button data-view="overview" title="Overview"><svg aria-hidden="true" class="ui-icon" viewBox="0 0 24 24"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></svg>개요</button>
+            <button data-view="workloads" title="Workloads"><svg aria-hidden="true" class="ui-icon" viewBox="0 0 24 24"><path d="M2 12h5l3-8 4 16 3-8h5"/></svg><span class="long">워크로드</span><span class="short">부하</span></button>
+            <button data-view="scaling" title="Batch"><svg aria-hidden="true" class="ui-icon" viewBox="0 0 24 24"><path d="M4 20V12h3v8zM11 20V5h3v15zM18 20V9h3v11z"/></svg>배치</button>
+            <button data-view="storage" title="Storage"><svg aria-hidden="true" class="ui-icon" viewBox="0 0 24 24"><path d="M3 4h18v6H3zM3 14h18v6H3zM6 7h1M6 17h1"/></svg><span class="long">스토리지</span><span class="short">I/O</span></button>
+            <button data-view="compare" title="Experiments"><svg aria-hidden="true" class="ui-icon" viewBox="0 0 24 24"><path d="M3 7h17l-4-4M21 17H4l4 4"/></svg>비교<span id="count"></span></button>
+            <button data-view="design" title="Sweep"><svg aria-hidden="true" class="ui-icon" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-8-8M15 12a3 3 0 1 1-3-3M12 12l9-9M16 8V4l4-2v4z"/></svg><span class="long">목표 탐색</span><span class="short">탐색</span></button>
+            <button data-view="bench" title="Calibration"><svg aria-hidden="true" class="ui-icon" viewBox="0 0 24 24"><path d="M3 20h18M4 16l5-6 4 3 7-9M16 4h4v4"/></svg>보정</button>
+          </nav>
+          <div id="compact-kpi" hidden></div>
+        </div>
         <div id="readout"></div>
-        <main></main>
+        <div id="result-status" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
+        <main id="results" tabindex="-1" aria-label="분석 결과" aria-describedby="readout"></main>
         <output id="notice" role="status" hidden></output>
-        <dialog id="case-dialog"><form method="dialog"><h2>실험 저장</h2><label>이름<input id="case-name" maxlength="64" required></label>
+        <dialog id="guide" aria-labelledby="guide-title">
+          <form method="dialog">
+            <div class="row"><h2 id="guide-title">지표 읽는 법</h2><button aria-label="설명 닫기" autofocus>✕</button></div>
+            <dl>
+              <dt>요청당 Decode · tok/s</dt>
+              <dd>한 요청에서 첫 토큰 이후 1초에 생성하는 토큰 수입니다. 고정 배치에서는 전체 Decode를 배치 크기로 나눕니다.</dd>
+              <dt>전체 Decode · tok/s</dt>
+              <dd>동시에 처리하는 모든 요청의 생성 속도를 더한 값입니다. 배치를 키우면 전체 처리량이 늘어도 각 요청은 느려질 수 있습니다.</dd>
+              <dt>첫 토큰 · TTFT</dt>
+              <dd>첫 출력이 나올 때까지의 시간입니다. 입력을 처리하는 Prefill과 필요한 초기 적재 시간이 포함됩니다.</dd>
+              <dt>전체 시간 · E2E</dt>
+              <dd>첫 토큰까지의 시간과 나머지 출력 토큰을 생성하는 시간을 합한 값입니다. Benchmark 모드는 Prefill과 Decode를 독립 측정 조건으로 계산합니다.</dd>
+              <dt>상주 요구량 · GB</dt>
+              <dd>데이터를 모두 메모리에 올릴 때 필요한 용량입니다. 장착 용량을 넘으면 오프로딩이 필요하고, 최소 요구량보다 작으면 실행할 수 없습니다.</dd>
+              <dt>병목과 시간 비중</dt>
+              <dd>단계 시간 중 해당 자원에 걸린 비율입니다. 연산, 메모리 전송, 저장장치 읽기가 겹쳐 합계가 100%를 넘을 수 있습니다. 자원 사용률과는 다릅니다.</dd>
+            </dl>
+          </form>
+        </dialog>
+        <dialog id="case-dialog" aria-labelledby="case-title"><form method="dialog"><h2 id="case-title">실험 저장</h2><label>이름<input id="case-name" maxlength="64" required></label>
         <p class="desc">이 브라우저에 설정을 보관합니다. 비교 탭에서 CSV로 내보낼 수 있습니다.</p>
         <div class="tools"><button value="cancel" formnovalidate>취소</button><button class="action" value="save">저장</button></div>
         </form></dialog>
@@ -90,7 +119,9 @@
     <script src="flow.js"></script>
     <script src="serving/presets.js"></script>
     <script src="experiments.js"></script>
+    <script src="measurements.js"></script>
     <script src="lab-panels.js"></script>
+    <script src="workspace.js"></script>
     <script src="dashboard.js"></script>
   </body>
 </html>

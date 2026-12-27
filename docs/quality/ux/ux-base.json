@@ -1,0 +1,228 @@
+{
+  "scores": {
+    "A1": 4,
+    "A2": 0,
+    "A3": 0,
+    "A4": 0,
+    "B1": 0,
+    "B2": 0,
+    "B3": 0,
+    "B4": 4,
+    "C1": 0,
+    "C2": 0,
+    "C3": 4,
+    "C4": 4,
+    "D1": 4,
+    "D2": 0,
+    "D3": 0,
+    "D4": 4,
+    "E1": 0,
+    "E2": 0,
+    "E3": 0,
+    "E4": 4,
+    "F1": 0,
+    "F2": 0,
+    "F3": 4,
+    "F4": 0,
+    "G1": 0
+  },
+  "failures": {
+    "A2": "375 hierarchy 18 / 18 | 1024 hierarchy 18 / 18 | 1440 hierarchy 23.76 / 23.76",
+    "A3": "1440 DRAM\n\n0 !== 1 | 375 DRAM\n\n0 !== 1",
+    "A4": "1440 Expected values to be strictly equal:\n\n0 !== 1 | 375 Expected values to be strictly equal:\n\n0 !== 1",
+    "B1": "1440 navigation | 375 sticky KPIs",
+    "B2": "1440 profile | 375 profile",
+    "B3": "375 The expression evaluated to a falsy value:\n\n  assert.ok(await visible(p,'#batch'))",
+    "C1": "1440 The expression evaluated to a falsy value:\n\n  assert.ok(await visible(p,'#heading') && await p.isVisible(tab('overview')+'[aria-current=true]')) | 375 The expression evaluated to a falsy value:\n\n  assert.ok(await visible(p,'#heading') && await p.isVisible(tab('overview')+'[aria-current=true]'))",
+    "C2": "1440 The input did not match the regular expression /기준/. Input:\n\n'요청당 Decode\\n' +\n  '48.14tok/s\\n' +\n  '20.77 ms / tok\\n' +\n  '전체 Decode\\n' +\n  '192.55tok/s\\n' +\n  'Batch 4 · 이론 상한\\n' +\n  ' | 375 The input did not match the regular expression /기준/. Input:\n\n'요청당 Decode\\n' +\n  '48.14\\n' +\n  'tok/s\\n' +\n  '20.77 ms / tok\\n' +\n  '전체 Decode\\n' +\n  '192.55\\n' +\n  'tok/s\\n' +\n  'Batch ",
+    "D2": "320 Expected values to be strictly deep-equal:\n+ actual - expected\n\n+ [\n+   'settings',\n+   'undo',\n+   'reset',\n+   'pin',\n+   'save-case',\n+   'share',\n+   'Overview',\n+   'Workloads',\n+  | 375 Expected values to be strictly deep-equal:\n+ actual - expected\n\n+ [\n+   'settings',\n+   'undo',\n+   'reset',\n+   'pin',\n+   'save-case',\n+   'share',\n+   'Overview',\n+   'Workloads',\n+  | 412 Expected values to be strictly deep-equal:\n+ actual - expected\n\n+ [\n+   'settings',\n+   'undo',\n+   'reset',\n+   'pin',\n+   'save-case',\n+   'share',\n+   'Overview',\n+   'Workloads',\n+ ",
+    "D3": "375 Expected values to be strictly deep-equal:\n+ actual - expected\n\n+ [\n+   'overview',\n+   'overview',\n+   'overview',\n+   'workloads',\n+   'scaling',\n+   'scaling',\n+   'storage',\n+   'st",
+    "E1": "1440 Expected values to be strictly equal:\n\n8 !== 0 | 375 Expected values to be strictly equal:\n\n9 !== 0",
+    "E2": "1440 Mode",
+    "E3": "375 drawer wrap",
+    "F1": "1440 Expected values to be strictly equal:\n\n1 !== 7 | 375 Expected values to be strictly equal:\n\n1 !== 7",
+    "F2": "1440 Expected values to be strictly equal:\n\n0 !== 1",
+    "F4": "1440 The input did not match the regular expression /모드.{0,16}다[르른라]/. Input:\n\n'요청당 Decode\\n' +\n  '59.57tok/s\\n' +\n  '16.79 ms / tok\\n' +\n  '전체 Decode\\n' +\n  '59.57tok/s\\n' +\n  'Batch 1 · Gu",
+    "G1": "Independent users and real device evidence required"
+  },
+  "samples": {
+    "latencyMs1440": [
+      31.2,
+      32,
+      32.8,
+      33.1,
+      33.2,
+      33.2,
+      33.2,
+      33.3,
+      33.3,
+      33.3,
+      33.3,
+      33.3,
+      33.4,
+      33.4,
+      33.5,
+      33.9,
+      34.1,
+      34.6,
+      35.1,
+      49.9
+    ],
+    "latencyMs375": [
+      28.4,
+      33.2,
+      33.2,
+      33.2,
+      33.3,
+      33.3,
+      33.3,
+      33.3,
+      33.3,
+      33.3,
+      33.3,
+      33.3,
+      33.4,
+      33.4,
+      33.4,
+      33.4,
+      33.4,
+      33.4,
+      33.5,
+      38.2
+    ],
+    "views320": 7,
+    "views375": 7,
+    "views412": 7,
+    "views768": 7,
+    "views850": 7,
+    "views1024": 7,
+    "views1440": 7,
+    "smallTargets320": 65,
+    "smallTargets375": 69,
+    "smallTargets412": 69,
+    "scrollRegions": 0,
+    "axe1440": {
+      "violations": [
+        [
+          "overview",
+          "link-in-text-block",
+          1,
+          "#hw-source"
+        ],
+        [
+          "workloads",
+          "link-in-text-block",
+          2,
+          "#hw-source"
+        ],
+        [
+          "scaling",
+          "link-in-text-block",
+          1,
+          "#hw-source"
+        ],
+        [
+          "storage",
+          "link-in-text-block",
+          1,
+          "#hw-source"
+        ],
+        [
+          "compare",
+          "link-in-text-block",
+          1,
+          "#hw-source"
+        ],
+        [
+          "compare",
+          "scrollable-region-focusable",
+          1,
+          ".tablebox"
+        ],
+        [
+          "design",
+          "link-in-text-block",
+          1,
+          "#hw-source"
+        ],
+        [
+          "bench",
+          "link-in-text-block",
+          3,
+          "#hw-source"
+        ]
+      ],
+      "incompleteRules": 9,
+      "manual": [
+        "aria-prohibited-attr",
+        "color-contrast"
+      ]
+    },
+    "axe375": {
+      "violations": [
+        [
+          "overview",
+          "scrollable-region-focusable",
+          2,
+          ".sw-sequence"
+        ],
+        [
+          "workloads",
+          "link-in-text-block",
+          1,
+          "a[rel=\"noopener\"]"
+        ],
+        [
+          "workloads",
+          "scrollable-region-focusable",
+          1,
+          ".tablebox"
+        ],
+        [
+          "scaling",
+          "scrollable-region-focusable",
+          1,
+          ".panel:nth-child(3) > .tablebox"
+        ],
+        [
+          "storage",
+          "scrollable-region-focusable",
+          3,
+          ".panel:nth-child(2) > .tablebox"
+        ],
+        [
+          "compare",
+          "scrollable-region-focusable",
+          1,
+          ".tablebox"
+        ],
+        [
+          "bench",
+          "link-in-text-block",
+          2,
+          "a[rel=\"noopener\"][target=\"_blank\"]:nth-child(1)"
+        ],
+        [
+          "bench",
+          "scrollable-region-focusable",
+          1,
+          ".panel:nth-child(5) > .tablebox"
+        ],
+        [
+          "drawer",
+          "link-in-text-block",
+          3,
+          "#hw-source"
+        ]
+      ],
+      "incompleteRules": 9,
+      "manual": [
+        "aria-prohibited-attr",
+        "color-contrast"
+      ]
+    }
+  },
+  "browser": "158.0.8127.0",
+  "total": 32,
+  "accepted": false
+}

@@ -28,7 +28,7 @@
     precision: Hardware.formats,
     ram: {auto:'기본값 / 직접 입력', ...tierOptions(Hardware.ramIDs)},
     offload: {auto:'기본값 / 직접 입력', ...tierOptions(Hardware.flashIDs)},
-    engine: Bench.engines,
+    engine: {...Bench.engines,gufo:'Gufo · bench 12/06–07','gufo-http':'Gufo HTTP · 12/24'},
     bits: { 4: '4-bit', 8: '8-bit', 16: '16-bit' },
     kvFormat: { fp16: 'FP16', int8: 'INT8', int4: 'INT4' },
     sharing: { 0: 'Same experts', 1: 'Independent', 2: 'Max spread' },
@@ -50,7 +50,8 @@
       }
       html+='<option value="'+presetHtml(k)+'" '+(k===String(value)?'selected':'')+'>'+presetHtml(label)+'</option>';
     }
-    return `<select id="${id}" aria-label="${id==='pressure'?'Memory pressure basis':id}">${html}${group?'</optgroup>':''}</select>`;
+    const label={pressure:'Memory pressure basis',scaleMetric:'배치 그래프 지표'}[id];
+    return `<select id="${id}"${label?' aria-label="'+label+'"':''}>${html}${group?'</optgroup>':''}</select>`;
   }
   const groups = [
     [
@@ -88,7 +89,8 @@
         readKB:'Max I/O · KB', randomBW:'Rand · GB/s', hitPct:'Expert hit %', pleLocal:'PLE hit %',
         overlap:'I/O overlap %',prefetch:'적시 도착 %',shockPct:'지연 발생 %',shockMs:'추가 지연 ms',seed:'Event seed' },
     ],
-    ['Custom MoE', {totalB:'Total · B',sharedB:'Shared · B',layers:'MoE layers',experts:'Experts / L',topK:'Top-K',predictor:'Predictor · M',repick:'Repick · tok',kvKB:'KV 16b · KB'},
+    ['Custom MoE', {totalB:'Total · B',sharedB:'Shared · B',layers:'MoE layers',experts:'Experts / L',topK:'Top-K',predictor:'Predictor · M',repick:'Repick · tok',kvKB:'KV 16b · KB',
+      attnWidth:'Q 폭 · 층당',attnLayers:'Attention 층 수'},
     ],
   ];
   form.innerHTML = groups
@@ -96,7 +98,7 @@
       const controls = Object.entries(fields)
         .map(([k, title]) => {
           const [min, max] = limits[k] || [];
-          const step = ['bwEff','computeEff','batch', 'depth', 'prompt', 'output', 'qd', 'clients', 'budget', 'layers', 'experts', 'topK', 'repick', 'seed'].includes(k)
+          const step = ['bwEff','computeEff','batch', 'depth', 'prompt', 'output', 'qd', 'clients', 'budget', 'layers', 'experts', 'topK', 'repick', 'seed','attnWidth','attnLayers'].includes(k)
             ? 1
             : 'any';
           return `<label class="${['model', 'system', 'precision', 'ram', 'offload', 'engine', 'sharing', 'mode', 'profile', 'cacheMode', 'budget','watts'].includes(k) ? 'wide' : ''}">${title}${
@@ -113,7 +115,7 @@
   by('precision').parentElement.after(by('compute-info').content.cloneNode(true));
   by('offload').parentElement.insertAdjacentHTML('afterend',
     '<details class="wide hw-info"><summary id="hw-note"></summary><p class="helper" id="hw-details"></p><button type="button" id="edit-hardware">Hardware 수치 조정</button></details>');
-  by('edit-hardware').onclick=()=>by('memory').focus();
+  by('edit-hardware').onclick=()=>Workspace.jump('memory');
   by('computeEff').parentElement.insertAdjacentHTML('afterend',
     '<div class="wide hw-actions"><button type="button" id="roof-eff">Roofline · 70 / 35%</button><button type="button" id="full-eff">모두 100%</button></div>');
   for(const [id,bw,peak] of [['roof-eff',70,35],['full-eff',100,100]]){
@@ -166,6 +168,8 @@
     '<label>공개 구조 불러오기<select id="topology"><option value="">직접 입력 · 30B 기본값</option>'+
     MOE_MODEL_PRESETS.map((p,i)=>'<option value="'+i+'">'+presetHtml(p.model)+'</option>').join('')+
     '</select></label><p class="helper" id="topology-note">Total은 Predictor 제외. KV는 토큰당 FP16 크기입니다. Repick마다 선택한 Expert를 유지합니다.</p>');
+  customForm.insertAdjacentHTML('beforeend',
+    '<p class="helper">Full attention을 추가하려면 Q 폭에 query head 수 × head 차원을 입력하세요. 예를 들어 32 × 128이면 4096입니다. 0이면 제외합니다. KV 크기와 Attention 층 수는 독립 설정입니다.</p>');
   by('seed').closest('details').insertAdjacentHTML('beforeend',
     '<p class="helper">Max I/O와 Rand가 0이면 기본 요청과 장치 대역폭을 씁니다. Expert hit −1은 용량 기반 자동 추정입니다. PLE hit는 비상주 행 재사용률입니다. 지연 확률·추가 시간·seed는 이벤트 그래프에만 적용됩니다.</p>');
   const num = (n, d = 2) =>
@@ -182,8 +186,8 @@
           : p.ioGB > 0
             ? 'SSD estimate'
             : 'Roofline bound';
-  const metric = (title, value, unit, desc) =>
-    `<div class="metric"><h3>${title}</h3><div class="value">${value}<small>${unit}</small></div><small>${desc}</small></div>`;
+  const metric = (title, value, unit, desc, change='') =>
+    `<div class="metric"><h3>${title}</h3><div class="value">${value}<small>${unit}</small></div><small>${desc}</small>${change}</div>`;
   const panel = (title, side, body) =>
     `<section class="panel"><div class="row"><h2>${title}</h2>${side}</div>${body}</section>`;
   const table = (labels, rows) =>
@@ -192,7 +196,7 @@
   const pct = (n) => num(n * 100, 1) + '%';
   const info = (s) => `<p class="desc">${s}</p>`;
   const link = (url, name) => `<a href="${url}" target="_blank" rel="noopener">${name}</a>`;
-  const bar = (f) => `<span class="bar"><i style="width:${Math.min(100, f * 100)}%"></i></span>${pct(f)}`;
+  const bar = (f,label=pct(f)) => `<span class="bar"><i style="width:${Math.min(100, f * 100)}%"></i></span>${label}`;
   const modelName = (key) => options.model[key];
   const phaseName = (k) => (k === 'decode' ? 'Decode' : 'Prefill');
   const phases = ['prefill', 'decode'];
@@ -214,6 +218,10 @@
       </section>`;
   }
 
+  function mapDescription(p) {
+    if(p.absent || !Number.isFinite(p.fit) || !Number.isFinite(p.pressure)) return status(p);
+    return p.region+' · 연산 적합도 '+sig(p.fit)+' · 메모리 압력 '+sig(p.pressure)+'×';
+  }
   function workloads(v) {
     const longer = group === 'liso';
     const keys = longer ? ['LISO', 'LISO 8K', 'LISO 128K', 'LISO 256K'] : ['SISO', 'SILO', 'LISO', 'LILO'];
@@ -231,13 +239,13 @@
     const valid = grid.filter((row) => row.r).map((row) => row.r);
     const cards = grid
       .map(({ key, prompt, output, r, error, current }) => {
-        const meta = current ? '<small>현재 조건</small>' : `<button data-profile="${key}" aria-pressed="${Lab.profileFor(v) === key}">${longer ? '적용' : key}</button>`;
+        const meta = current ? '<small>현재 조건</small>' : `<button data-profile="${key}" aria-label="${key} 적용" aria-pressed="${Lab.profileFor(v) === key}">${longer ? '적용' : key}</button>`;
         if (!r) return panel(key, meta, info(error));
         return panel(
           `${key} · ${num(prompt)} → ${num(output)}`,
           meta,
           Plots.map(r, valid) +
-            `<div class="legend"><span>${dot('prefill')}Prefill · ${r.prefill.region}</span><span>${dot('decode')}Decode · ${r.decode.region}</span></div>`,
+            `<div class="legend"><span>${dot('prefill')}Prefill · ${mapDescription(r.prefill)}</span><span>${dot('decode')}Decode · ${mapDescription(r.decode)}</span></div>`,
         );
       })
       .join('');
@@ -382,7 +390,7 @@
               .map((x) =>
                 tr(
                   [
-                    `<button class="item" data-batch="${x.batch}">${x.batch}</button>`,
+                    `<button class="item" data-batch="${x.batch}" aria-label="Batch ${x.batch} 적용">${x.batch}</button>`,
                     v.mode === 'e2e' && v.output === 1 ? '—' : x.union,
                     num(x.total),
                     num(x.tpot),
@@ -401,6 +409,23 @@
     );
   }
 
+  function attentionPanel(v,r) {
+    if (v.model !== 'custom' || !v.attnWidth) {
+      return v.prompt+r.start >= 8192 || v.model === 'custom'
+        ? info('KV 전송과 용량을 반영합니다. QKᵀ·AV 및 softmax 추가 연산은 제외합니다. Custom MoE에서 Q 폭을 입력하면 causal full attention의 두 행렬곱을 추가할 수 있습니다.')
+        : '';
+    }
+    return '<div id="attention-work">'+panel('Full attention · QKᵀ + AV',
+      '<small>Q 폭 '+num(v.attnWidth)+' × '+num(v.attnLayers)+'층</small>',
+      table(['구간','기본 행렬 연산 · GOP','QKᵀ + AV · GOP','연산량 중 비중'],
+        phases.map(k=>{
+          const p=r[k];
+          if (p.absent) return '';
+          return tr([k==='prefill'?'Prefill 전체':'Decode / step',
+            num(p.work-p.attentionGop,3),num(p.attentionGop,3),pct(p.attentionGop/p.work)]);
+        }).join('')) +
+      info('각 새 토큰은 자신과 앞선 문맥을 참조합니다. 이 연산량을 시간 계산에 포함했습니다. Softmax, 희소·윈도우 패턴, 추가 커널 비용은 제외합니다. 아래 비교의 다른 모델과 별도 고급 앱에는 적용하지 않습니다.'))+'</div>';
+  }
   function overview(v, r) {
     const { prefill: p, decode: d } = r;
     const legend = (fn) =>
@@ -410,9 +435,9 @@
       ${panel(
         'Roofline',
         `<small>Ridge · ${num((eff.peak * 1000) / eff.bw, 1)} op/B</small>`,
-        Plots.roof(eff, r) + legend((a) => (a.tps ? sig(a.tops) + ' '+Hardware.unit(v) : 'Unavailable')),
+        Plots.roof(eff, r) + legend((a) => (a.tps ? sig(a.tops) + ' '+Hardware.unit(v)+' · '+sig(a.oi)+' op/B' : status(a))),
       )}
-      ${panel('Compatibility map', select('pressure', v.pressure), Plots.map(r) + legend((a) => a.region))}
+      ${panel('Compatibility map', select('pressure', v.pressure), Plots.map(r) + legend(mapDescription))}
     </div>`;
     const compare = panel(
       'Model comparison',
@@ -461,18 +486,35 @@
     return (
       Signals.diagram(v, r, phase, paused) +
       (r.connected ? timeline(v, r) : '') +
+      attentionPanel(v,r) +
       panels.sensitivity(v,r)+latencyPanel(v,r)+panels.tails(v,r) +
-      (v.prompt >= 131072
-        ? info(
-            '장문 추정에는 단계별 KV 전송과 메모리 예약을 포함합니다. Attention score와 softmax의 추가 연산, 커널 오버헤드는 제외하므로 실제 Prefill 시간이 더 길 수 있습니다.',
-          )
-        : '') +
       plots +
       compare +
       details
     );
   }
 
+  function coveragePanel(v,r) {
+    const rows = r.ioCoverage;
+    if (!rows || !v.curve) return '';
+    const row = (label,{measuredGB,assumedGB}) => {
+      const total = measuredGB + assumedGB;
+      const share = total ? measuredGB/total : 0;
+      const rate = share>0 && share<0.00001 ? '&lt;0.001%' :
+        assumedGB>0 && share>0.99999 ? '&gt;99.999%' : num(100*share,3)+'%';
+      return tr([label,num(measuredGB*1000,4),num(assumedGB*1000,4),
+        total ? bar(share,rate) : '전송 없음']);
+    };
+    const total = Object.values(rows).reduce((sum,p)=>({
+      measuredGB:sum.measuredGB+p.measuredGB, assumedGB:sum.assumedGB+p.assumedGB,
+    }),{measuredGB:0,assumedGB:0});
+    const body = (r.connected ? row('시작 적재',rows.startup) : '') +
+      row('Prefill',rows.prefill) + row('Decode · '+num(r.steps)+' steps',rows.decode) +
+      (r.connected ? row('요청 전체',total) : '');
+    return '<div id="io-coverage">'+panel('fio 대역폭 적용 범위','<small>단계별 읽기량 기준</small>',
+      table(['구간','fio 적용 · MB','가정 적용 · MB','fio 적용률'],body) +
+      info('전송량은 모델 추정치입니다. fio 적용 구간은 측정 대역폭과 장치 상한 중 작은 값을 씁니다. 시작 적재와 BS 또는 QD가 근접점의 ¼배 미만이거나 4배를 넘는 읽기에는 설정 대역폭과 지연을 적용합니다.'))+'</div>';
+  }
   function storage(v, r) {
     const allocation = allocationPanel(v,r);
     const io = panel(
@@ -527,31 +569,100 @@
     const action = v.output<=1024 ? '<a id="handoff" class="action" href="'+advancedURL('serving',v,r)+'">Open SSD Serving</a>' :
       '<small>Colibri 한도 · 출력 1,024 이하</small>';
     return (
-      allocation + panels.transfer(v,r,action) + panels.burst(v,r) + serviceDetail(v,r) + io + sweep
+      allocation + coveragePanel(v,r) + panels.transfer(v,r,action) + panels.burst(v,r) + serviceDetail(v,r) + io + sweep
     );
   }
 
-  function bench() {
+  function measurementPanel(v,r) {
+    const title='내 실험과 실측 비교';
+    const state='<small>로컬 파일 · E2E</small>';
+    if (!r.connected || !r.feasible || !r.steps)
+      return panel(title,state,info('End-to-End에서 메모리에 맞는 설정을 고르고 출력 토큰을 2개 이상으로 지정하세요.'));
+    return panel(title,state,
+      '<p class="measure-context">'+escape(X.title(v))+' · '+escape(Lab.systemName(v))+
+      ' · Batch '+v.batch+' · '+num(v.prompt)+' → '+num(v.output)+' · '+options.cacheMode[v.cacheMode]+'</p>'+
+      '<div class="tools"><button id="measurement-template">실측 양식 저장</button>'+
+      '<button class="action" id="measurement-open">기록 불러오기</button>'+
+      '<input type="file" accept=".json" id="measurement-file" hidden></div>'+
+      '<div id="measurement-result" role="status" aria-live="polite"></div>'+
+      '<details><summary>측정값 입력 방법</summary>'+
+      info('JSON의 metadata에 장비, 엔진과 버전, 백엔드, 모델과 양자화를 적으세요. runs 배열에 실행마다 서로 다른 정수 id와 시간(ms)을 입력하세요. 한 조건에서 5회 이상을 권장합니다.')+
+      info('ttft_ms는 요청 시작부터 첫 토큰까지, tpot_ms는 첫 토큰 이후 경과 시간을 (출력 수 − 1)로 나눈 값입니다. 동기 배치에서는 같은 길이 요청의 평균을 기록합니다. 전송과 서버 대기를 제외하고 Cold 적재 조건을 맞추세요.')+
+      info('같은 빌드와 설정에서 다시 여세요. 양식에는 현재 입력과 fio 측정점이 포함됩니다. 비교는 브라우저에서만 수행하며 예측 계수나 저장한 실험에 영향을 주지 않습니다.')+
+      '</details>');
+  }
+  function bindMeasurements(v) {
+    const input=by('measurement-file'), out=by('measurement-result');
+    if (!input) return;
+    by('measurement-template').onclick=()=>saveFile('inference-measurements.json',
+      JSON.stringify(Measurements.template(v,build),null,2));
+    by('measurement-open').onclick=()=>input.click();
+    let request=0;
+    input.onchange=async()=>{
+      const file=input.files[0];
+      input.value='';
+      if (!file) return;
+      const id=++request;
+      const current=()=>out.isConnected && request===id;
+      out.dataset.state='reading';
+      out.textContent='측정 기록을 확인하고 있습니다.';
+      try {
+        if (file.size>2000000) throw Error('2 MB 이하의 JSON을 선택하세요.');
+        const text=await file.text();
+        if (!current()) return;
+        const data=JSON.parse(text);
+        const report=Measurements.evaluate(v,build,data);
+        const cells=(name,x)=>tr([name,num(x.predicted,4),num(x.measured,4),
+          num(x.mape)+'%',num(x.bias)+'%',num(x.worst)+'%']);
+        out.innerHTML=info(escape(data.metadata.device)+' · '+escape(data.metadata.engine)+' · '+
+          report.count+'회 비교'+(report.count<5?' · 표본 5개 미만':''))+
+          table(['지표','예측 ms','실측 평균 ms','MAPE','평균 편향','최대 절대 오차'],
+            cells('TTFT',report.ttft)+cells('TPOT',report.tpot))+
+          info('각 실행의 실측 시간을 분모로 오차를 구합니다. 편향이 음수이면 평균적으로 시간을 짧게 예측했습니다.')+
+          '<button id="measurement-export">비교 결과 저장</button>';
+        by('measurement-export').onclick=()=>saveFile('inference-comparison.json',
+          JSON.stringify({schema:'inference-lab/comparison-v1',measurement:data,report},null,2));
+        out.dataset.state='success';
+      } catch (error) {
+        if (!current()) return;
+        out.textContent=error instanceof SyntaxError?'JSON 형식을 확인하세요.':error.message;
+        out.dataset.state='error';
+      }
+    };
+  }
+  function bench(v,r) {
     const rows = Bench.report(),
       error = Bench.mape(rows);
+    const http = Bench.httpReport();
+    const comparison = panel('Gufo HTTP · Strix Halo 128 GB',
+      link(Bench.httpSource,'2026-12-24 원자료'),
+      info('같은 HTTP 관측값 12개에 대한 MAPE는 기존 Gufo 보간 '+num(Bench.mape(http,'oldError'))+
+        '%, HTTP 전용 보간 '+num(Bench.mape(http))+'%입니다. 빌드와 실행 방식이 함께 바뀌어 차이를 단일 원인으로 볼 수 없습니다.')+
+      info('Benchmark에서 Gufo HTTP를 선택하세요. gufo serve 33cb475f의 캐시된 prefix 깊이 4,096과 32,768로 보간하며 그 사이 세 깊이는 평가에만 사용합니다. 입력 2,048 · 출력 128 · 단일 요청 · 추측 생성 끔.')+
+      '<details><summary>깊이별 검증 결과 · tok/s</summary>'+
+      table(['깊이','양자화','구간','기존 보간','HTTP 보간','HTTP 실측','기존 오차','HTTP 오차'],
+        http.map(p=>tr([num(p.depth),'Q'+p.bits,phaseName(p.phase),num(p.old),num(p.tps),num(p.actual),num(p.oldError)+'%',num(p.error)+'%'])).join(''))+
+      '</details>');
     const title = panel(
       'Qwen4-35B-A3B · Strix Halo 128 GB',
-      link(Bench.source, 'Source data'),
+      link(Bench.source, '2026-12-04~07 원자료'),
       info(
         '고정 검증 세트 · ROCm 10.1, 단일 요청, AR, pp2048 / tg128. 0과 32,768 토큰의 토큰당 시간을 선형 보간해 제외한 8,192 토큰의 실측값과 비교했습니다. 이 결과는 한 장비의 깊이 보간 검증에 한정됩니다. 다른 장비의 정확도는 미검증입니다.',
       ),
     );
-    const metrics = `<div class="metrics">${metric('Holdout MAPE', num(error), '%', 'Target ≤ 5%')}
-      ${phases.map((k) => metric(phaseName(k) + ' MAPE', num(Bench.mape(rows.filter((x) => x.phase === k))), '%', '4 observations')).join('')}
-      ${metric('Worst error', num(Math.max(...rows.map((x) => x.error))), '%', '8 observations')}</div>`;
+    const metrics = `<div class="metrics">${metric('물리 상한 MAPE', num(Bench.mape(rows,'rawError')), '%', '보간 전 · 8개 표본')}
+      ${metric('엔진 보간 MAPE',num(error),'%','동일한 8개 표본')}
+      ${phases.map((k) => metric(phaseName(k) + ' 보간', num(Bench.mape(rows.filter((x) => x.phase === k))), '%', 'MAPE · 4개 표본')).join('')}</div>`;
     return (
       title +
       metrics +
+      measurementPanel(v,r) +
+      comparison +
       panel(
         'Held-out depth · 8,192',
         '<small>Throughput · tok/s</small>',
         table(
-          ['Engine', 'Quant', 'Phase', 'Raw bound', 'Predicted', 'Measured', 'Error'],
+          ['Engine', 'Quant', 'Phase', '물리 상한', '엔진 보간', '실측', '상한 오차', '보간 오차'],
           rows
             .map((x) =>
               tr([
@@ -561,11 +672,12 @@
                 num(x.raw),
                 num(x.tps),
                 num(x.actual),
+                num(x.rawError) + '%',
                 num(x.error) + '%',
               ]),
             )
             .join(''),
-        ),
+        ) + info('MAPE는 실측값 대비 절대 백분율 오차의 평균입니다. 물리 상한은 자원 제약으로 계산한 이상적인 성능입니다. 보간 최대 오차는 '+num(Math.max(...rows.map(x=>x.error)))+'%입니다. 두 오차 모두 현재 E2E 실험의 예측 오차와 구별해야 합니다.'),
       ) +
       panel(
         'Calibration points',
@@ -643,8 +755,13 @@
   }
   function render() {
     stopPlan();
+    for(const el of form.querySelectorAll('[aria-invalid]')){
+      el.removeAttribute('aria-invalid');
+      el.removeAttribute('aria-describedby');
+    }
     if(stressWorker){stressWorker.terminate();stressWorker=null;}
     visibility();
+    Workspace.identify(view,by('mode').value);
     const v = { ...defaults, pressure };
     for (const key of Object.keys(defaults)) {
       if (key === 'pressure') continue;
@@ -661,7 +778,7 @@
     describeHardware(v);
     let r;
     try {
-      if(!Number.isFinite(v.peak))throw Error('Hardware에서 Peak ('+Hardware.unit(v)+')를 직접 입력하세요.');
+      if(!Number.isFinite(v.peak))throw Object.assign(Error('Hardware에서 Peak ('+Hardware.unit(v)+')를 직접 입력하세요.'),{fields:['peak']});
       r = Bench.predict(v);
     } catch (error) {
       if(!Hardware.validPeak(v.peak)&&location.protocol.startsWith('http')){
@@ -669,10 +786,24 @@
       }
       by('error').hidden = false;
       by('error').textContent = error.message;
+      const invalid=(error.fields||[]).map(by).filter(el=>el&&!el.disabled);
+      for (const el of invalid) {
+        el.setAttribute('aria-invalid','true');
+        el.setAttribute('aria-describedby','error');
+        const section=el.closest('details');
+        if (section) section.open=true;
+      }
       by('heading').textContent = '입력값을 확인하세요.';
       main.textContent = error.message;
+      if (invalid.length) {
+        const recover=document.createElement('button');
+        recover.textContent='입력란으로 이동';
+        recover.onclick=()=>Workspace.jump(invalid[0].id,recover);
+        main.appendChild(recover);
+      }
       by('share').disabled = by('save-case').disabled = by('pin').disabled = true;
-      by('readout').innerHTML='';by('readout').classList.remove('compact');by('readout').removeAttribute('data-sticky');
+      by('readout').innerHTML='';
+      Workspace.feedback('',false);
       document.querySelectorAll('.labs a').forEach(a=>a.removeAttribute('href'));
       return;
     }
@@ -698,6 +829,8 @@
     by('count').textContent = saved.length || '';
     by('system').selectedOptions[0].textContent=COMPUTE[v.system]||v.ram!=='auto'?options.system[v.system]:Lab.systemName(v);
     for(const opt of by('system').options)if(opt.value!==v.system)opt.textContent=options.system[opt.value];
+    for (const el of form.querySelectorAll('.wide select'))
+      el.title=el.selectedOptions[0]?.textContent || '';
     const fit = [r.prefill,r.decode].filter(p=>p.calibrated).length;
     const badge = fit===2?'엔진 보간':fit?'일부 엔진 보간':'분석 추정 · 미검증';
     const title = view === 'bench' ? 'Calibration report' : escape(X.title(v));
@@ -705,13 +838,14 @@
       view === 'bench'
         ? 'Qwen4 · December 2026 · Public benchmarks'
         : `${presetHtml(Lab.systemName(v))}　/　${v.bits}-bit　/　Batch ${v.batch}　/　${Lab.profileFor(v)} · ${num(v.prompt)} → ${num(v.output)}`;
-    by('heading').innerHTML = `<div><h1>${title}</h1><div class="sub">${sub}</div></div>
-      <span class="badge ${view !== 'bench' && fit !== 2 ? 'warn' : ''}">●　${view === 'bench' ? 'Single device' : badge}</span>`;
-    document
-      .querySelectorAll('[data-view]')
-      .forEach((b) => b.setAttribute('aria-current', String(b.dataset.view === view)));
+    by('heading').innerHTML = `<div class="model-name"><h1>${title}</h1>
+      <span class="badge ${view !== 'bench' && fit !== 2 ? 'warn' : ''}">${view === 'bench' ? '단일 장비' : badge}</span></div>
+      <div class="sub">${sub}</div>
+      <button id="show-guide" aria-haspopup="dialog"><span aria-hidden="true">?</span>지표 설명</button>`;
     by('readout').innerHTML = view==='bench'?'':readout(v,r);
-    by('readout').dataset.sticky='요청당 '+(r.decode.tps?num(r.decode.tps/v.batch):'—')+' tok/s · TTFT '+secs(r.ttft)+' · E2E '+secs(r.elapsed);
+    const speed=r.decode.tps?num(r.decode.tps/v.batch)+' tok/s':status(r.decode);
+    const detail=r.connected?'TTFT '+secs(r.ttft):'KV '+num(v.depth);
+    Workspace.feedback('요청당 '+speed+' · '+detail,view!=='bench');
     main.innerHTML =
       view==='compare' ? comparison(v) : view==='design' ? design(v) :
       view === 'workloads'
@@ -719,7 +853,7 @@
         : view === 'scaling'
           ? scaling(v)
           : view === 'bench'
-            ? bench()
+            ? bench(v,r)
             : view === 'storage'
               ? storage(v, r)
               : overview(v, r);
@@ -735,11 +869,12 @@
     }
     if (view === 'overview') { Signals.bind(traceResult || r);Board.bind();bindInspector(v,r); }
     if (view === 'design') bindPlan(v);
+    if (view === 'bench') bindMeasurements(v);
     if (view !== 'bench' && v.mode === 'benchmark' && fit < 2)
       main.insertAdjacentHTML(
         'beforeend',
         info(
-          'Workloads와 Batch는 물리 모델을 비교합니다. Overview와 Storage의 엔진 보정은 기본 Strix Halo 설정의 Qwen4 UD-Q4/Q8, FP16 KV, 배치 1, 깊이 0–32,768에 한정됩니다. Prefill 2,048 및 Decode 128 토큰 조건은 각각 적용됩니다. 그 외 값은 엔진과 무관한 추정입니다.',
+          'Workloads와 Batch는 물리 모델을 비교합니다. Overview와 Storage의 엔진 보정은 기본 Strix Halo 설정의 Qwen4 UD-Q4/Q8, FP16 KV, 배치 1, 깊이 0–32,768(Gufo HTTP는 4,096–32,768)에 한정됩니다. Prefill 2,048 및 Decode 128 토큰 조건은 각각 적용됩니다. 그 외 값은 엔진과 무관한 추정입니다.',
         ),
       );
     if (view !== 'bench' && v.system !== 'halo')
@@ -769,25 +904,56 @@
   function readout(v,r) {
     const d=r.decode, p=r.prefill, fixed=r.connected;
     const aggregate=d.tps?num(d.tps):'—';
+    const ref=saved[baseline];
+    const same=ref && v.mode===ref.v.mode;
+    const base=same?X.point(ref.v):null;
+    function kpi(label,value,unit,note,key,current,lower=false){
+      const before=base?.[key];
+      let change='';
+      if(before>0 && Number.isFinite(current) && current>0){
+        const delta=100*(current/before-1);
+        const sign=delta>0?'+':'';
+        const trend=Math.abs(delta)<0.05?'':(delta<0)===lower?'gain':'loss';
+        change=`<span class="delta ${trend}">${trend?sign+num(delta,1)+'%':'변화 없음'}</span>`;
+      }
+      return metric(label,value,unit,note,change);
+    }
     const focus=Lab.flow(v,r,d.absent?'prefill':'decode');
     const bottleneck=focus?storageLabel(v,focus.dominant)+' '+pct(focus[focus.dominant].share):'실행 불가';
     const badge=d.calibrated || p.calibrated ?
       `보간 범위 · ${Bench.engines[v.engine]} · Strix Halo · Q${v.bits} · KV depth ${num(v.depth)} · 단일 요청` :
       '현재 조건의 실측 오차 미검증';
-    return `<section class="headline">
+    const field=focus && {compute:'peak',dram:'bw',ssd:'ssdBW'}[focus.dominant];
+    const adjust=field==='peak'?'연산 조정':'대역폭 조정';
+    const step=d.absent?'Prefill':'Decode';
+    return `<section class="headline" aria-label="주요 결과">
       <div class="kpis">
-        ${metric('요청당 Decode',d.tps?num(d.tps/v.batch):'—','tok/s',d.tps?num(d.seconds*1000,2)+' ms / tok':status(d))}
-        ${metric('전체 Decode',aggregate,'tok/s','Batch '+v.batch+' · '+phaseType(d,v))}
-        ${fixed?metric('첫 토큰 · TTFT',secs(r.ttft),'','적재 + Prefill'):metric('KV depth',num(v.depth),'','독립 PP / TG')}
-        ${fixed?metric('전체 시간 · E2E',secs(r.elapsed),'',num(r.endTPS)+' tok/s · 전체'):metric('원시 Decode',num(d.raw),'tok/s','보간 전 전체')}
-        ${metric('전체 Prefill',num(p.tps,1),'tok/s',phaseType(p,v))}
-        ${metric('전체 상주 요구량',num(r.total,1),'GB',`장착 ${num(v.memory)} GB · ${pct(r.total/v.memory)}`)}
+        ${kpi('요청당 Decode',d.tps?num(d.tps/v.batch):'—','tok/s',d.tps?num(d.seconds*1000,2)+' ms / tok':status(d),'per',d.tps/v.batch)}
+        ${kpi('전체 Decode',aggregate,'tok/s','Batch '+v.batch+' · '+phaseType(d,v),'all',d.tps)}
+        ${fixed?kpi('첫 토큰 · TTFT',secs(r.ttft),'','적재 + Prefill','ttft',r.ttft,true):metric('KV depth',num(v.depth),'','독립 PP / TG')}
+        ${fixed?kpi('전체 시간 · E2E',secs(r.elapsed),'',num(r.endTPS)+' tok/s · 전체','elapsed',r.elapsed,true):metric('원시 Decode',num(d.raw),'tok/s','보간 전 전체')}
+        ${kpi('전체 Prefill',num(p.tps,1),'tok/s',phaseType(p,v),'pre',p.tps)}
+        ${kpi('전체 상주 요구량',num(r.total,1),'GB',`장착 ${num(v.memory)} GB · ${pct(r.total/v.memory)}`,'total',r.total,true)}
       </div>
-      <div class="basis"><b>${d.absent?'Prefill':'Decode'} 시간 비중 · ${bottleneck}</b>
-      <span>${v.model==='glm'?'GLM-5 구조 대입 · ':''}${badge}</span>
-      ${r.feasible?`<button data-view="storage">${r.total>v.memory?'오프로딩 '+num(r.total-v.memory,2)+' GB':'모두 상주'}</button>`:''}</div>
+      <div class="basis">
+        <div class="bound"><b>${step} 시간 비중 · ${bottleneck}</b>
+          ${field?`<i aria-hidden="true"><i style="width:${pct(Math.min(1,focus[focus.dominant].share))}"></i></i>`:''}
+        </div>
+        ${field?`<button data-jump="${field}">${adjust} <span aria-hidden="true">↗</span></button>`:''}
+        <span>${v.model==='glm'?'GLM-5 구조 대입 · ':''}${badge}</span>
+        ${r.feasible?`<button data-view="storage">${r.total>v.memory?'오프로딩 '+num(r.total-v.memory,2)+' GB':'모두 상주'} <span aria-hidden="true">→</span></button>`:''}
+      </div>
+      ${ref?`<div class="reference"><span><b>${same?'기준 대비':'모드가 다른 실험 · 변화율 생략'}</b> · ${escape(ref.name)}</span>
+        <button id="restore-base">기준 복원</button></div>`:''}
     </section>`;
   }
+  by('readout').onclick=e=>{
+    if(!e.target.closest('#restore-base') || !saved[baseline])return;
+    const item=saved[baseline];
+    remember();eventsOn=!!item.trace;
+    restore(item.v,view);
+    by('readout').focus({preventScroll:true});
+  };
   function capacityHint(v,r){
     if(r.feasible)return '';
     const enough=Math.ceil(r.minimum);
@@ -974,7 +1140,8 @@
     }
     if(Number.isInteger(data.baseline)&&saved[data.baseline])baseline=data.baseline;
   }catch{}
-  const suggestName=v=>[X.title(v),...(COMPUTE[v.system]||v.ram!=='auto'?[Lab.systemName(v)]:[v.memory+'GB']),X.device(v)+' '+v.ssdBW,'B'+v.batch,...(v.model==='custom'?['R'+v.repick]:[])].join(' · ');
+  const suggestName=v=>[X.title(v),v.system.toUpperCase(),v.memory+'GB','B'+v.batch,
+    v.prompt+'→'+v.output,...(v.model==='custom'?['R'+v.repick]:[])].join(' · ').slice(0,64);
   function saveCase(v,name,pin=false){
     if(saved.length>=50){notify('최대 50개까지 저장할 수 있습니다. 비교 탭에서 정리하세요.');return;}
     saved.push({name,v:{...v},trace:eventsOn,snapshot:metricSnapshot(v),recipe:view==='design'||cachedPlan?.rows.some(p=>p.v===v||JSON.stringify(p.v)===JSON.stringify(v))?recipe():undefined});
@@ -982,6 +1149,8 @@
     if(persist())notify((pin?'기준 실험':'실험')+'을 저장했습니다.');
     by('count').textContent=saved.length;
     if(view==='compare')render();
+    else if(view!=='bench' && by('error').hidden)
+      by('readout').innerHTML=readout(last,Bench.predict(last));
   }
   by('pin').onclick=()=>saveCase(last,suggestName(last),true);
   by('save-case').onclick=()=>{
@@ -1006,20 +1175,20 @@
     const changes=(p)=>Object.keys(defaults).filter(k=>k!=='pressure'&&p.v[k]!==ref.v[k])
         .map(k=>k==='curve'?'fio 데이터 변경':`${k} ${escape(ref.v[k])} → ${escape(p.v[k])}`).join(' · ');
     const chart=rows.map((p,i)=>{
-      const delta=p.per&&ref.per?(p.per/ref.per-1)*100:null;
-      const label=delta===null?'—':(delta>0?'+':'')+num(delta,1)+'%';
-      return `<div class="case-row ${i===baseline?'base':''}"><div><b>${escape(p.name)}</b><small>${escape(p.model)} · ${escape(Lab.systemName(p.v))} · B${p.v.batch} · ${p.v.ssdBW} GB/s</small></div>
+      const delta=p.v.mode===ref.v.mode&&p.per&&ref.per?(p.per/ref.per-1)*100:null;
+      const label=p.v.mode!==ref.v.mode?'모드 다름':delta===null?'—':(delta>0?'+':'')+num(delta,1)+'%';
+      return `<div class="case-row ${i===baseline?'base':''}"><div><b>${escape(p.name)}</b><small>${escape(p.model)} · ${escape(Lab.systemName(p.v))} · ${p.v.mode==='e2e'?'E2E':'Benchmark'} · B${p.v.batch} · ${p.v.ssdBW} GB/s</small></div>
         <span class="comparison-bar"><i style="width:${100*(p.per||0)/max}%"></i></span>
         <strong>${num(p.per)}</strong><span>${i===baseline?'기준':label}</span>
-        <div class="tools">${saved[i]?`<button data-load="${i}">복원</button><button data-base="${i}" ${i===baseline?'disabled':''}>기준</button><button data-remove="${i}">삭제</button>`:'<button id="save-current">저장</button>'}</div>
+        <div class="tools">${saved[i]?`<button data-load="${i}" aria-label="${escape(p.name)} 복원">복원</button><button data-base="${i}" aria-label="${escape(p.name)} 기준 지정" ${i===baseline?'disabled':''}>기준</button><button data-remove="${i}" aria-label="${escape(p.name)} 삭제">삭제</button>`:'<button id="save-current">저장</button>'}</div>
         ${saved[i]?.snapshot?'<small class="changes">저장 당시 '+escape(String(saved[i].snapshot.version))+' · '+num(saved[i].snapshot.per)+' tok/s · TTFT '+num(saved[i].snapshot.ttft,3)+' s · P99 '+num(saved[i].snapshot.p99,3)+' ms</small>':''}
         ${changes(p)?`<small class="changes">${changes(p)}</small>`:''}</div>`;
     }).join('');
     const stats='<div class="metrics-pick">'+Object.entries(indicators).map(([key,[label]])=>
       '<label><input type="checkbox" data-column="'+key+'" '+(selected.has(key)?'checked':'')+'>'+label+'</label>').join('')+
       '</div><div id="stats-table">'+columns(rows)+'</div>'+info('지연은 분석 ITL, 대역폭은 Decode 구간 추정입니다. 에너지는 사용자가 지정한 평균 소비전력 × 전체 시간입니다. 미입력 시 표시하지 않습니다.');
-    return '<div class="cases">'+summaryTools()+info('JSON과 비교 링크는 표에 있는 실험 이름·조건·요약을 포함합니다. 상단 Copy link는 활성 실험을 공유합니다.')+panel('실험 비교 · 요청당 Decode','<button id="export-cases">CSV 내보내기</button>',
-      info(saved.length?'단위는 tok/s입니다. 기준과 달라진 입력값을 표시합니다. 이 브라우저에 저장된 실험은 현재 계산식으로 다시 평가합니다.':'상단의 기준 저장을 누른 뒤 왼쪽 설정을 바꾸면 여기에서 변화를 비교할 수 있습니다.')+chart)+
+    return '<div class="cases">'+summaryTools()+info('JSON과 비교 링크는 표에 있는 실험 이름·조건·요약을 포함합니다. 상단 링크 복사는 활성 실험을 공유합니다.')+panel('실험 비교 · 요청당 Decode','<button id="export-cases">CSV 내보내기</button>',
+      info(saved.length?'단위는 tok/s입니다. 기준과 달라진 입력값을 표시합니다. 이 브라우저에 저장된 실험은 현재 계산식으로 다시 평가합니다.':'상단의 기준 저장을 누른 뒤 설정을 바꾸면 여기에서 변화를 비교할 수 있습니다.')+chart)+
       panel('조건별 지표','<small>시간 단위 · s</small>',stats+info('Benchmark는 각 단계를 독립적으로 계산합니다. End-to-End와 혼합 시 계산 근거를 확인하세요.'))+'</div>';
   }
 
@@ -1046,7 +1215,7 @@
         `<label>변경할 항목<select id="plan-axis">${Object.keys(X.axes).map(k=>`<option value="${k}" ${k===spec.axis?'selected':''}>${axisLabel(v,k)}</option>`).join('')}</select></label>`+field('values','비교할 값')}
       </div><div class="tools"><button class="action" type="submit">${goal?'조합 찾기':'Sweep 실행'}</button>
         <small>쉼표로 구분 · 목록당 64개, 최대 2,048조합</small></div></form>`)+
-      `<section class="panel" id="results" aria-live="polite"><p class="desc">현재 ${escape(X.title(v))} · ${v.bits}-bit · Batch ${v.batch} · ${num(v.prompt)} / ${num(v.output)} tokens. 결과에서 원하는 조합을 적용하거나 저장하세요.</p></section>`;
+      `<section class="panel" id="plan-results" aria-live="polite"><p class="desc">현재 ${escape(X.title(v))} · ${v.bits}-bit · Batch ${v.batch} · ${num(v.prompt)} / ${num(v.output)} tokens. 결과에서 원하는 조합을 적용하거나 저장하세요.</p></section>`;
   }
   function bindPlan(v){
     const search=by('search-grid');
@@ -1057,17 +1226,17 @@
       spec[key]=e.target.type==='number'?Number(e.target.value):e.target.value;
       if(key==='axis')by('plan-values').value=spec.values=series[spec.axis];
       if(location.protocol.startsWith('http'))history.replaceState(null,'','?'+encoded(last));
-      by('results').textContent='후보가 변경되었습니다. 다시 실행하세요.';
+      by('plan-results').textContent='후보가 변경되었습니다. 다시 실행하세요.';
     };
     search.onsubmit=e=>{e.preventDefault();runPlan(v);};
     const restoreTable=()=>{
       planRows=cachedPlan.rows;
       const changed=JSON.stringify(v)!==JSON.stringify(cachedPlan.base);
-      by('results').innerHTML=(changed?'<p class="attention">이전 탐색 결과를 유지했습니다. 현재 조건을 기준으로 다시 계산하려면 위에서 실행하세요.</p>':'')+cachedPlan.html;
+      by('plan-results').innerHTML=(changed?'<p class="attention">이전 탐색 결과를 유지했습니다. 현재 조건을 기준으로 다시 계산하려면 위에서 실행하세요.</p>':'')+cachedPlan.html;
     };
     function runPlan(v){
       stopPlan();cachedPlan=savedPlan=null;
-      const out=by('results');
+      const out=by('plan-results');
       out.textContent='계산 중…';
       const worker=planWorker=new Worker('planner.js');
       worker.onerror=()=>{out.textContent='탐색을 실행할 수 없습니다. 새로고침 후 다시 시도하세요.';stopPlan();};
@@ -1158,7 +1327,7 @@
       return;
     }
     const m=MOE_MODEL_PRESETS[Number(selected)];
-    for(const [k,val] of Object.entries({layers:m.layers,experts:m.experts,topK:m.active,repick:1,predictor:0}))by(k).value=val;
+    for(const [k,val] of Object.entries({layers:m.layers,experts:m.experts,topK:m.active,repick:1,predictor:0,attnWidth:0,attnLayers:m.layers}))by(k).value=val;
     const shared=X.sharedSize(m);
     const ok=shared!==null;
     by('totalB').value=m.totalParamsB||'';
@@ -1299,9 +1468,11 @@
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     }
     if (b.dataset.view) {
-      window.scrollTo(0,0);
+      if(view!==b.dataset.view && location.protocol.startsWith('http'))
+        history.pushState(null,'',location.href);
       view = b.dataset.view;
       render();
+      Workspace.showView(view);
     }
     if(b.dataset.profile || b.dataset.batch || b.dataset.model) remember();
     if (b.dataset.profile) {
@@ -1309,6 +1480,8 @@
       [by('prompt').value, by('output').value] = Lab.profiles[b.dataset.profile];
       view = 'overview';
       render();
+      window.scrollTo(0,0);
+      by('readout').focus({preventScroll:true});
     }
     if (b.dataset.batch) {
       by('batch').value = b.dataset.batch;
@@ -1332,6 +1505,7 @@
     view='overview';
     fill(home);
     render();
+    window.scrollTo(0,0);
   };
   by('share').onclick = async () => {
     try {
@@ -1340,7 +1514,7 @@
       const button = by('share'),
         html = button.innerHTML;
       button.disabled = true;
-      button.textContent = 'Copied';
+      button.textContent = '복사됨';
       setTimeout(() => {
         button.innerHTML = html;
         button.disabled = !by('error').hidden;
@@ -1349,19 +1523,12 @@
       window.prompt('공유 링크', location.href);
     }
   };
-  function drawer(open) {
-    by('sidebar').classList.toggle('open', open);
-    by('backdrop').hidden = !open;
-    document.querySelector('.workspace').inert = open;
-    by(open ? 'close' : 'settings').focus();
-  }
-  by('settings').onclick = () => drawer(true);
-  by('close').onclick = by('backdrop').onclick = () => drawer(false);
-  document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && !by('backdrop').hidden) drawer(false);
+  window.addEventListener?.('popstate',()=>{
+    const next=new URLSearchParams(location.search).get('view');
+    view=['overview','workloads','scaling','storage','compare','design','bench'].includes(next)?next:'overview';
+    render();
+    Workspace.showView(view);
   });
-  matchMedia('(min-width:850px)').onchange = () => drawer(false);
-  new IntersectionObserver(([entry])=>by('readout').classList.toggle('compact',entry.boundingClientRect.bottom<0)).observe(by('readout'));
   Board.onLayout(render);
   if(location.hash.startsWith('#experiment=')){
     try{fileSet(JSON.parse(decodeURIComponent(location.hash.slice(12))));return;}

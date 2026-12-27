@@ -58,7 +58,7 @@ function insightPanels({num,table,tr,panel,info,escape,pct}) {
  function advice(a,v){
    if(!a)return '';
    const rows=a.floors.map(x=>tr([fieldName(x.key,v),x.na?'해당 없음':x.value==null?'미충족':num(x.value,3),
-     x.na?(x.key==='hitPct'?'Expert 전체 상주':v.curve?'fio 측정값 사용':'전송 없음'):'<details><summary>'+x.candidates.length+'개 후보</summary>'+x.candidates.map(n=>num(n,3)).join(', ')+'</details>'])).join('');
+     x.na?(x.key==='hitPct'?'Expert 전체 상주':v.curve?'fio 곡선 사용 시 지연 역산 생략':'전송 없음'):'<details><summary>'+x.candidates.length+'개 후보</summary>'+x.candidates.map(n=>num(n,3)).join(', ')+'</details>'])).join('');
    const base=a.changes[0].per;
    const ranked=a.changes.slice(1).sort((x,y)=>(y.per||0)-(x.per||0)||(x.first??Infinity)-(y.first??Infinity));
    return '<div class="advice"><h3>목표를 만족하는 조건별 한계</h3>'+

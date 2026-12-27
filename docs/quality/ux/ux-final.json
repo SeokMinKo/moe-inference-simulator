@@ -1,0 +1,106 @@
+{
+  "scores": {
+    "A1": 4,
+    "A2": 4,
+    "A3": 4,
+    "A4": 4,
+    "B1": 4,
+    "B2": 4,
+    "B3": 4,
+    "B4": 4,
+    "C1": 4,
+    "C2": 4,
+    "C3": 4,
+    "C4": 4,
+    "D1": 4,
+    "D2": 4,
+    "D3": 4,
+    "D4": 4,
+    "E1": 4,
+    "E2": 4,
+    "E3": 4,
+    "E4": 4,
+    "F1": 4,
+    "F2": 4,
+    "F3": 4,
+    "F4": 4,
+    "G1": 0
+  },
+  "failures": {
+    "G1": "Independent users and real device evidence required"
+  },
+  "samples": {
+    "latencyMs1440": [
+      28.2,
+      28.4,
+      31.1,
+      31.3,
+      32.4,
+      32.9,
+      33.2,
+      33.3,
+      33.3,
+      33.3,
+      33.4,
+      33.5,
+      34.5,
+      35.3,
+      35.5,
+      35.8,
+      38,
+      45.4,
+      53.5,
+      53.9
+    ],
+    "latencyMs375": [
+      33.2,
+      33.2,
+      33.3,
+      33.3,
+      33.3,
+      33.3,
+      33.3,
+      33.3,
+      33.3,
+      33.3,
+      33.3,
+      33.3,
+      33.4,
+      33.4,
+      33.4,
+      33.4,
+      33.4,
+      33.4,
+      33.4,
+      33.5
+    ],
+    "views320": 7,
+    "views375": 7,
+    "views412": 7,
+    "views768": 7,
+    "views850": 7,
+    "views1024": 7,
+    "views1440": 7,
+    "smallTargets320": 0,
+    "smallTargets375": 0,
+    "smallTargets412": 0,
+    "scrollRegions": 11,
+    "axe1440": {
+      "violations": [],
+      "incompleteRules": 7,
+      "manual": [
+        "color-contrast"
+      ]
+    },
+    "axe375": {
+      "violations": [],
+      "incompleteRules": 7,
+      "manual": [
+        "color-contrast"
+      ]
+    }
+  },
+  "browser": "158.0.8127.0",
+  "total": 96,
+  "accepted": true
+}

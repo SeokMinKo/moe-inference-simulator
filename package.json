@@ -6,9 +6,10 @@
   "scripts": {
     "test": "node --test tests/*.test.cjs && npm --prefix serving test",
     "start": "python3 -m http.server 8000",
-    "check": "npm --prefix serving run check && node --check model.js && node --check dashboard.js && node --check charts.js && node --check silicon.js && node --check flow.js && node --check hardware.js && node --check diagnosis.js && node --check benchmarks.js && node --check io-profile.js && node --check experiments.js && node --check lab-panels.js && node --check lab-bridge.js && node --check planner.js && node --check scripts/browser.cjs && node scripts/check-hardware.cjs",
+    "check": "npm --prefix serving run check && node --check model.js && node --check dashboard.js && node --check charts.js && node --check silicon.js && node --check flow.js && node --check hardware.js && node --check diagnosis.js && node --check benchmarks.js && node --check measurements.js && node --check io-profile.js && node --check experiments.js && node --check lab-panels.js && node --check lab-bridge.js && node --check planner.js && node --check scripts/browser.cjs && node scripts/check-hardware.cjs",
     "stage": "npm --prefix serving run build:release && node scripts/stage.cjs",
-    "benchmark": "node scripts/benchmark.cjs"
+    "benchmark": "node scripts/benchmark.cjs",
+    "quality": "node scripts/quality.cjs"
   },
   "engines": {
     "node": ">=22"
@@ -16,5 +17,10 @@
   "devDependencies": {
     "linkedom": "0.18.15",
     "playwright": "1.62.1"
+  },
+  "overrides": {
+    "linkedom": {
+      "htmlparser2": "11.0.0"
+    }
   }
 }

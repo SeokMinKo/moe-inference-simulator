@@ -145,7 +145,7 @@ assert.equal(sha256(ap.slice(ap.indexOf('const MOBILE_AP_MEASUREMENTS'),ap.index
 assert.equal(cli.measurements.length,5);
 assert.equal(sha256(JSON.stringify(cli.measurements)),'fcbdbd86aec7a24cd2def0f92e7b55007fdfb32322142d722c11e0da71bed761','CLI measurement decomposition changed');
 console.log('Shipping evidence OK: 7 device profiles, 4 CLI memory profiles, 5 unchanged decompositions');
-assert.equal(sha256(read('package-lock.json')),'224ec23cc46d04c51e7928d093605cbc9b8a52a2c96bc4660bcf6ecf5a8b4bb1','Dependency snapshot changed');
+assert.equal(sha256(read('package-lock.json')),'0e6a055c2c3071a17ec1cd40245258250d93338ba24ce5dde11841959f6b029a','Dependency snapshot changed');
 console.log('Evidence OK: 4 mobile estimates, 3 NVIDIA PDFs, DGX Spark hardware reference, 3 favicons, Peak '+H.PEAK_MIN+'..'+H.PEAK_MAX);
 for(const [id,c] of Object.entries(H.COMPUTE)){
   assert.deepEqual(Object.keys(c.precisions),keys,id);
