@@ -15,6 +15,7 @@ for (const name of [
   'dashboard.css',
   'dashboard.js',
   'experiments.js',
+  'measurements.js',
   'planner.js',
   'io-profile.js',
   'lab-panels.js',

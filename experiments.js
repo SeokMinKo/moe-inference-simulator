@@ -21,7 +21,7 @@ const Experiments = (() => {
     if(i>=0)return MOE_MODEL_PRESETS[i].model+' · 구조 근사';
     return v.model==='custom'?'Custom MoE · '+v.totalB+'B':lab.models[v.model].name;
   }
-  const version='lab-2.0';
+  const version='lab-2.1';
   function vary(v,key,value){
     const state={...v,[key]:value};
     if(key==='ssdBW'&&v.randomBW)

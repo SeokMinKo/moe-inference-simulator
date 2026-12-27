@@ -111,6 +111,7 @@ const Lab = (() => {
     budget: 8192,
     clients: 8,
     totalB:30, sharedB:2, layers:48, experts:128, topK:8, predictor:300, repick:32, kvKB:192,
+    attnWidth:0, attnLayers:48,
     readKB:0, randomBW:0, hitPct:-1, overlap:0, prefetch:100, pleLocal:0,
     shockPct:2, shockMs:12, seed:42, watts:0, curve:"",
   };
@@ -125,6 +126,7 @@ const Lab = (() => {
     clients: [1, 128],
     totalB:[0.001,10000], sharedB:[0,9999], layers:[1,500], experts:[2,4096], topK:[1,4095],
     predictor:[0,100000], repick:[1,65536], kvKB:[0.001,1000000],
+    attnWidth:[0,131072], attnLayers:[1,1024],
     readKB:[0,1048576], randomBW:[0,1000], hitPct:[-1,100], overlap:[0,100],
     prefetch:[0,100], pleLocal:[0,100], shockPct:[0,100], shockMs:[0,1000000], seed:[1,2147483646],
     lat: [0, 100000],
@@ -132,16 +134,17 @@ const Lab = (() => {
     peak: [hw.PEAK_MIN, hw.PEAK_MAX],
     workspace: [0, 4096],
   };
+  const invalid = (message,...fields) => Object.assign(new RangeError(message),{fields});
   function validate(v) {
     for (const [k, [lo, hi]] of Object.entries(limits)) {
       if (
         !Number.isFinite(v[k]) ||
         v[k] < lo ||
         v[k] > hi ||
-        (['bwEff','computeEff','batch', 'prompt', 'depth', 'output', 'qd', 'budget', 'clients', 'layers', 'experts', 'topK', 'repick', 'seed'].includes(k) &&
+        (['bwEff','computeEff','batch', 'prompt', 'depth', 'output', 'qd', 'budget', 'clients', 'layers', 'experts', 'topK', 'repick', 'seed','attnWidth','attnLayers'].includes(k) &&
           !Number.isInteger(v[k]))
       )
-        throw RangeError(k + ' · ' + lo + ' – ' + hi);
+        throw invalid(k + ' · ' + lo + ' – ' + hi,k);
     }
     for (const [k, values] of Object.entries({
       mode: ['benchmark', 'e2e'],
@@ -149,18 +152,21 @@ const Lab = (() => {
       model: [...Object.keys(models), "custom"],
       system: Object.keys(hw.COMPUTE),precision:Object.keys(hw.formats),
       ram:['auto',...hw.ramIDs],offload:['auto',...hw.flashIDs],
-      engine: ['gufo', 'llama', 'raw'],
+      engine: ['gufo', 'gufo-http', 'llama', 'raw'],
       bits: [4, 8, 16],
       sharing: [0, 1, 2],
       kvFormat: ['fp16', 'int8', 'int4'],
       pressure: ['weights', 'kv', 'total'],
     })) {
-      if (!values.includes(v[k])) throw RangeError(k + ' 설정을 확인하세요.');
+      if (!values.includes(v[k])) throw invalid(k + ' 설정을 확인하세요.',k);
     }
-    if (v.hitPct < 0 && v.hitPct !== -1) throw RangeError('Hit · -1 (자동) 또는 0–100%');
-    if (v.model === 'custom' && (v.sharedB >= v.totalB || v.topK >= v.experts))
-      throw RangeError('공통 파라미터는 전체보다 작고 Top-K는 Expert 수보다 작아야 합니다.');
-    if (request(v).length > 1048576) throw RangeError('컨텍스트 범위를 초과했습니다.');
+    if (v.hitPct < 0 && v.hitPct !== -1) throw invalid('Hit · -1 (자동) 또는 0–100%','hitPct');
+    if (v.model === 'custom' && v.sharedB >= v.totalB)
+      throw invalid('공통 파라미터는 전체보다 작아야 합니다.','sharedB','totalB');
+    if (v.model === 'custom' && v.topK >= v.experts)
+      throw invalid('Top-K는 Expert 수보다 작아야 합니다.','topK','experts');
+    if (request(v).length > 1048576)
+      throw invalid('컨텍스트 길이가 1,048,576토큰을 초과했습니다.','prompt','output','depth');
   }
 
   const profiles = {
@@ -227,6 +233,10 @@ const Lab = (() => {
     startup.reserveGB(startupGB, 0, 'resident-load');
     const startupSec = startup.busy / 1000;
     const pressureGB = { weights, kv, total }[v.pressure];
+    // Each new query sees all earlier positions and itself. QK and AV cost
+    // two multiply-adds per head dimension. Projection weights are in activeB.
+    const perPair = v.model === 'custom' ? 4*v.attnLayers*v.attnWidth/1e9 : 0;
+    const attention = (prior,n) => perPair*n*(prior+(n+1)/2);
     function path(tokens, prefill, decoders = 0, refresh = true, renewals = refresh && !prefill ? tokens : 0) {
       let union = math.expertUnion({ ...m, sharing: prefill ? 1 : v.sharing }, tokens);
       if (prefill && decoders && v.sharing !== 1) {
@@ -274,14 +284,13 @@ const Lab = (() => {
         const pages = Math.ceil(tokens * 16 * tableMiss * (1-v.pleLocal/100));
         reserve(pages * 4096 / 1e9, 'ple-read', pages);
       }
-      const compute = work / (1000 * v.peak);
-      const baseTime=kvGB=>Math.max(compute,(weightTraffic+kvGB)/v.bw);
-      const exposed = kvGB => {
+      const baseTime=(kvGB,extra)=>Math.max((work+extra)/(1000*v.peak),(weightTraffic+kvGB)/v.bw);
+      const exposed = (kvGB,extra) => {
         const io=storage.busy/1000;
-        return io-Math.min(baseTime(kvGB),io)*(v.overlap/100)*(v.prefetch/100);
+        return io-Math.min(baseTime(kvGB,extra),io)*(v.overlap/100)*(v.prefetch/100);
       };
-      const duration = (kvGB) => {
-        const overlapped=baseTime(kvGB)+exposed(kvGB);
+      const duration = (kvGB,extra) => {
+        const overlapped=baseTime(kvGB,extra)+exposed(kvGB,extra);
         // SSD reads also write the destination DRAM, even under full DMA overlap.
         return Math.max(overlapped,(weightTraffic+kvGB+storage.gb)/v.bw);
       };
@@ -323,6 +332,7 @@ const Lab = (() => {
     return {
       req,
       geo,
+      attention,
       path,
       summarize,
       allocation: {
@@ -410,8 +420,13 @@ const Lab = (() => {
     f.dominant = ['ssd', 'dram', 'compute'].sort((a, b) => f[b].share - f[a].share)[0];
     return f;
   }
+  // Classify before combining full chunks and tails. Their BS/QD can differ.
+  function addCoverage(row, events, repeats) {
+    for (const event of events)
+      row[event.measurement ? 'measuredGB' : 'assumedGB'] += event.gb * repeats;
+  }
   function diagnose(v, trace = true) {
-    const { req, geo, path, summarize, allocation } = prepare(v);
+    const { req, geo, attention, path, summarize, allocation } = prepare(v);
     const { start, fresh, steps, connected } = req;
     const batch = v.batch;
     // A synchronous batch shares each prefill chunk fairly across its sequences.
@@ -430,12 +445,18 @@ const Lab = (() => {
       events: [], requests:0, waves:0,
     };
     const fullCount = Math.floor(fresh / width);
+    const ioCoverage = {
+      startup: {assumedGB:allocation.startupGB, measuredGB:0},
+      prefill: {assumedGB:0, measuredGB:0},
+      decode: {assumedGB:0, measuredGB:0},
+    };
     const tail = fresh % width ? path((fresh % width) * batch, true) : null;
     for (const [part, count] of [
       [whole, fullCount],
       [tail, 1],
     ]) {
       if (!part || !count) continue;
+      addCoverage(ioCoverage.prefill, part.events, count);
       for (const k of ['work', 'weightTraffic', 'ioGB', 'ioMs','requests','waves']) pre[k] += count * part[k];
       for (const ev of part.events) {
         const entry = pre.events.find((e) => e.kind === ev.kind);
@@ -452,10 +473,13 @@ const Lab = (() => {
       const kvGB = batch * (geo.read(at) + geo.write(at, n));
       preRead+=batch*geo.read(at);
       preKV += kvGB;
-      preExposed+=segment.exposed(kvGB);
-      preSeconds += segment.duration(kvGB);
+      const extra=batch*attention(at,n);
+      preExposed+=segment.exposed(kvGB,extra);
+      preSeconds += segment.duration(kvGB,extra);
     }
-    const prefill = { ...summarize(pre, preKV, preSeconds), kvReadGB:preRead,kvWriteGB:Math.max(0,preKV-preRead),weightGB:pre.weightTraffic,chunks };
+    const preAttention=batch*attention(start,fresh);
+    pre.work+=preAttention;
+    const prefill = { ...summarize(pre, preKV, preSeconds), attentionGop:preAttention,kvReadGB:preRead,kvWriteGB:Math.max(0,preKV-preRead),weightGB:pre.weightTraffic,chunks };
     prefill.exposedSec=Math.max(0,Math.min(prefill.ioMs/1000,preExposed));
     // Aggregate exact step times, including changes of regime inside the request.
     const refresh = path(batch, false);
@@ -468,6 +492,7 @@ const Lab = (() => {
       dec.events = refresh.events.map(e=>({...e,gb:e.gb*ratio,service:e.service*ratio,end:e.end*ratio}));
     }
     const gaps = intervals(true);
+    addCoverage(ioCoverage.decode, dec.events, steps);
     let decExposed=0,decRead=0,kvSum = 0,
       decodeTime = 0;
     // TG starts at its own depth. Nonlinear windows, strided writes and
@@ -480,11 +505,14 @@ const Lab = (() => {
       decRead += read;
       kvSum += bytes;
       const part=allocation.windowed && j%v.repick ? reuse : refresh;
-      decExposed+=part.exposed(bytes);
-      const dt = part.duration(bytes);
+      const extra=batch*attention(at,1);
+      decExposed+=part.exposed(bytes,extra);
+      const dt = part.duration(bytes,extra);
       if (connected && trace) gaps.add(dt);
       decodeTime += dt;
     }
+    const decAttention=steps ? batch*attention(decodeStart,steps)/steps : 0;
+    dec.work+=decAttention;
     const decode = steps
       ? summarize(dec, kvSum / steps, decodeTime / steps)
       : {
@@ -500,6 +528,7 @@ const Lab = (() => {
           region: '—',
           pressure: prefill.pressure,
         };
+    decode.attentionGop=decAttention;
     decode.kvReadGB=steps?decRead/steps:0;
     decode.kvWriteGB=steps?Math.max(0,(kvSum-decRead)/steps):0;
     decode.exposedSec=steps?Math.max(0,Math.min(decode.ioMs/1000,decExposed/steps)):0;
@@ -517,6 +546,7 @@ const Lab = (() => {
       ttft,
       elapsed,
       ssdGB,
+      ioCoverage: allocation.feasible ? ioCoverage : null,
       itl: timed && trace ? gaps.stats() : null,
       endTPS: timed ? (batch * v.output) / elapsed : null,
     };
@@ -527,7 +557,7 @@ const Lab = (() => {
     validate(v);
     if (v.mode !== 'e2e') throw RangeError('Continuous batching은 End-to-End에서 지원합니다.');
     const slots = Math.min(v.clients, v.batch);
-    const { req, geo, allocation, path } = prepare({ ...v, batch: slots });
+    const { req, geo, attention, allocation, path } = prepare({ ...v, batch: slots });
     if (!allocation.feasible)
       return { tps: null, reason: '활성 슬롯의 KV와 공통 가중치가 메모리를 초과합니다.' };
     // Bound interactive work, including worst case of a tightly packed decode loop.
@@ -539,7 +569,7 @@ const Lab = (() => {
     let elapsed = allocation.startupSec,
       ssdGB = allocation.startupGB;
     const gaps = intervals();
-    let refreshes=0,peakTokens = 0,
+    let attentionGop=0,refreshes=0,peakTokens = 0,
       peakActive = 0,
       mixedSteps = 0,
       iterations = 0,
@@ -559,12 +589,13 @@ const Lab = (() => {
       peakActive = Math.max(peakActive, waiting.length);
       // Decode first. Fill spare budget with FIFO prompt chunks, never
       // decoding a just-prefilled sequence during this same step.
-      let reads = 0,
+      let extra=0,reads = 0,
         renewals=0,decodeCount = 0,
         pp = 0;
       for (const row of waiting) {
         if (row.left) continue;
         reads += geo.read(row.at) + geo.write(row.at, 1);
+        extra+=attention(row.at,1);
         row.at++;
         if(!allocation.windowed || (row.produced-1)%v.repick===0)renewals++;
         row.produced++;
@@ -575,6 +606,7 @@ const Lab = (() => {
         const take = Math.min(row.left, v.budget - decodeCount - pp);
         if (!take) break;
         reads += geo.read(row.at) + geo.write(row.at, take);
+        extra+=attention(row.at,take);
         row.at += take;
         row.left -= take;
         pp += take;
@@ -585,7 +617,8 @@ const Lab = (() => {
       const key = [pp,decodeCount,renewals].join("/");
       if (!segments.has(key)) segments.set(key, path(count, pp > 0, decodeCount, pp>0||renewals>0,renewals));
       const step = segments.get(key);
-      const dt = step.duration(reads);
+      const dt = step.duration(reads,extra);
+      attentionGop+=extra;
       gaps.add(dt, decodeCount);
       elapsed += dt;
       ssdGB += step.ioGB;
@@ -610,7 +643,7 @@ const Lab = (() => {
       throw Error('Scheduler token mismatch');
     const mean = (fn) => tracks.reduce((sum, row) => sum + fn(row), 0) / tracks.length;
     return {
-      refreshes,completed: tracks.length,
+      attentionGop, refreshes,completed: tracks.length,
       itl: gaps.stats(),
       elapsed,
       ssdGB,

@@ -67,6 +67,19 @@ select:hover {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
+#skip-settings {
+  position:fixed;
+  z-index:12;
+  top:8px;
+  left:8px;
+  padding:12px;
+  border-radius:6px;
+  background:var(--fg);
+  color:var(--bg);
+  transform:translateY(-150%);
+}
+#skip-settings:focus {transform:none}
+#results {scroll-margin-top:64px}
 a {
   color: var(--accent);
   text-decoration: none;
@@ -463,6 +476,10 @@ th:first-child {
 }
 footer {
   margin: 20px 0 2px;
+}
+#controls [aria-invalid=true] {
+  border-color:var(--amber);
+  box-shadow:inset 3px 0 var(--amber);
 }
 #error {
   background: #492b32;
@@ -1275,7 +1292,7 @@ main{min-width:0}
 main .panel{scroll-margin-top:180px}
 .grid-fields label{min-width:0}
 #controls select{max-width:100%}
-#results .row,.cases .row{flex-wrap:wrap}
+#plan-results .row,.cases .row{flex-wrap:wrap}
 @media(max-width:1230px){
  .kpis{grid-template-columns:repeat(3,minmax(0,1fr));row-gap:10px}
  .kpis .metric:nth-child(4){border:0}
@@ -1360,3 +1377,19 @@ main .tools{flex-wrap:wrap}
 #controls .hw-info .helper{overflow-wrap:anywhere}
 #controls .hw-actions{display:flex;gap:6px;flex-wrap:wrap}
 #controls .hw-actions button,#edit-hardware{font-size:12px;padding:6px;flex:auto}
+
+/* Local E2E comparison */
+.measure-context {margin:12px 0;color:var(--mint);font-size:13px;line-height:1.6;overflow-wrap:anywhere}
+#measurement-result {overflow-wrap:anywhere;font-size:13px}
+#measurement-result:not(:empty) {margin:14px 0}
+#measurement-result[data-state=error] {color:var(--amber)}
+#measurement-result + details {margin-top:16px}
+#measurement-result + details summary {font-size:12px;letter-spacing:0}
+
+#attention-work, #io-coverage {min-width:0}
+.tablebox:not(:last-child) {margin-bottom:0}
+@media(max-width:540px) {
+  :is(#attention-work,#io-coverage) .bar {display:none}
+  :is(#attention-work,#io-coverage) :is(th,td) {padding:9px 6px;font-size:11px}
+  :is(#attention-work,#io-coverage) :is(th,td:first-child) {white-space:normal;word-break:keep-all}
+}

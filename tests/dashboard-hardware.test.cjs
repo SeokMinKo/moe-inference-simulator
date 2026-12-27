@@ -218,3 +218,66 @@ test('Apple profiles distinguish the M3 Ultra sources and list both M5 Max sizes
   input('system','m5max');
   assert.ok(by('hw-details').textContent.includes('MacBook Pro 14"/16"'));
 });
+
+test('B3 storage shows cold, prefill and decode fio coverage without combining independent runs',()=>{
+  const q=new URLSearchParams({view:'storage',mode:'e2e',memory:'16',cacheMode:'cold',
+    curve:JSON.stringify([{bytes:4096,qd:16,bw:1}])});
+  const d=dashboard('?'+q);
+  const text=d.by('io-coverage')?.textContent||'';
+  assert.match(text,/시작 적재.*Prefill.*Decode.*요청 전체/);
+  assert.match(text,/fio.*가정/);
+  d.input('mode','benchmark');
+  assert.doesNotMatch(d.by('io-coverage').textContent,/요청 전체/);
+  d.input('memory','1');
+  assert.equal(d.by('io-coverage'),null);
+});
+
+test('A4 optional attention is visible, shareable and cleared when loading another topology',()=>{
+  const d=dashboard('?mode=e2e&model=custom&attnWidth=4096&attnLayers=32');
+  assert.match(d.document.querySelector('main').textContent,/QKᵀ.*AV/);
+  assert.equal(d.location.searchParams.get('attnWidth'),'4096');
+  d.input('topology','0');
+  assert.equal(d.by('attnWidth').value,'0');
+});
+
+test('C3 Calibration identifies the dated HTTP source and the same-sample error',()=>{
+  const d=dashboard('?view=bench');
+  assert.match(d.document.querySelector('main').textContent,/13\.48%.*1\.14%/);
+  assert.ok(d.document.querySelector('main a[href*="b2825c1c"]'));
+});
+
+test('D3 invalid custom combinations identify related fields and clear errors after repair',()=>{
+  const d=dashboard('?model=custom&mode=e2e');
+  d.input('topK','128');
+  for (const name of ['topK','experts']) {
+    assert.equal(d.by(name).getAttribute('aria-invalid'),'true');
+    assert.equal(d.by(name).getAttribute('aria-describedby'),'error');
+  }
+  d.input('topK','2');
+  assert.equal(d.by('topK').hasAttribute('aria-invalid'),false);
+  assert.equal(d.by('experts').hasAttribute('aria-describedby'),false);
+  d.input('hitPct','-0.5');
+  assert.ok(d.by('hitPct').closest('details').open);
+  assert.equal(d.by('hitPct').getAttribute('aria-invalid'),'true');
+});
+
+test('D2 / E3 the skip target stays unique while editing more than one goal',()=>{
+  const d=dashboard('?view=design');
+  assert.equal(d.document.querySelectorAll('#results').length,1);
+  assert.equal(d.by('results'),d.document.querySelector('main'));
+  for(const id of ['plan-speed','plan-first']){
+    const field=d.by(id);
+    assert.ok(field);
+    field.value='10';
+    d.by('search-grid').oninput({target:field});
+    assert.ok(d.by('search-grid'));
+  }
+});
+
+test('B3 sub-percent fio matches remain distinguishable from zero coverage',()=>{
+  const q=new URLSearchParams({view:'storage',mode:'e2e',memory:'16',cacheMode:'cold',
+    curve:JSON.stringify([{bytes:4096,qd:16,bw:2}])});
+  const table=dashboard('?'+q).by('io-coverage');
+  const decode=[...table.querySelectorAll('tbody tr')].find(r=>r.textContent.includes('Decode'));
+  assert.match(decode.lastElementChild.textContent,/0\.019%/);
+});
